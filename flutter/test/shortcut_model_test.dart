@@ -125,6 +125,38 @@ class _LegacyBinding extends _ChatBinding {
   }
 }
 
+class _SuperBinding extends _LegacyBinding {
+  final keyLog = <String>[];
+
+  @override
+  Future<void> sessionHandleFlutterRawKeyEvent(
+      {required SessionID sessionId,
+      required String name,
+      required int platformCode,
+      required int positionCode,
+      required int lockModes,
+      required bool downOrUp,
+      dynamic hint}) async {
+    keyLog.add('$positionCode ${downOrUp ? 'down' : 'up'}');
+  }
+
+  @override
+  Future<void> sessionInputKey(
+      {required SessionID sessionId,
+      required String name,
+      required bool down,
+      required bool press,
+      required bool alt,
+      required bool ctrl,
+      required bool shift,
+      required bool command,
+      dynamic hint}) async {
+    // Meta keeps the peer from releasing Win before Ctrl.
+    if (press) expect(command, isTrue);
+    keyLog.add('$name ${press ? 'tap' : (down ? 'down' : 'up')}');
+  }
+}
+
 Future<void> _rawKey(InputModel input,
     {required int scan,
     required int key,
@@ -225,14 +257,49 @@ void main() {
     }
   }
 
+  // Super's release is lost when a compositor shortcut such as Super+1 moves
+  // focus; the release replayed on leave must not be a lone Win tap.
+  for (final (mode, pressBoth, winUp) in [
+    (kKeyMapMode, false, '133 up'),
+    (kKeyLegacyMode, false, 'Meta up'),
+    (kKeyMapMode, true, '134 up'),
+    (kKeyLegacyMode, true, 'RWin up'),
+  ]) {
+    final keys = pressBoth ? 'both Win keys, left released' : 'left Win held';
+    test('Windows $mode masks the replayed Win release ($keys)', () async {
+      final binding = _SuperBinding();
+      platformFFI.setBindingForTesting(binding);
+      session.ffiModel.pi.platform = kPeerPlatformWindows;
+      final input = InputModel(WeakReference(session))..keyboardMode = mode;
+      addTearDown(() {
+        session.closed = true;
+        input.resetModifiers();
+        input.disposeRelativeMouseMode();
+        RawKeyboard.instance.clearKeysPressed();
+        session.ffiModel.dispose();
+      });
+      await _rawKey(input, scan: 133, key: 0xffeb, alt: false);
+      if (pressBoth) {
+        await _rawKey(input, scan: 134, key: 0xffec, alt: false);
+        await _rawKey(input, scan: 133, key: 0xffeb, down: false, alt: false);
+      }
+      binding.keyLog.clear();
+      input.enterOrLeave(false);
+      expect(binding.keyLog, ['VK_CONTROL tap', winUp]);
+    });
+  }
+
   for (final (option, label) in [
     (kOptionHideToolbarOsPassword, 'OS Password'),
     (kOptionHideToolbarSendClipboardKeystrokes, 'Send clipboard keystrokes'),
     (kOptionHideToolbarViewCamera, 'View camera'),
     (kOptionHideToolbarTerminal, 'Terminal (beta)'),
     (kOptionHideToolbarTcpTunneling, 'TCP tunneling'),
+    (kOptionHideViewCameraMenu, 'View camera'),
+    (kOptionHideTerminalMenu, 'Terminal (beta)'),
+    (kOptionHideTcpTunnelingMenu, 'TCP tunneling'),
   ]) {
-    testWidgets('hiding $label leaves file transfer available', (tester) async {
+    testWidgets('$option hides $label', (tester) async {
       final binding = _ToolbarBinding();
       platformFFI.setBindingForTesting(binding);
       Future<void> showControls() => tester.pumpWidget(MaterialApp(
