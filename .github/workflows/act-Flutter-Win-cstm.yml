@@ -1,6 +1,6 @@
 # act-Flutter-Win-cstm.yml
 # 2026-12-21 01:00
-# vcpkg, neofetch, FORCE_JAVASCRIPT_ACTIONS_TO_NODE24=true, submodules: recursive, flutter 3.24.5, flutter 3.22.3 for bridge
+# flutter, vcpkg, neofetch, FORCE_JAVASCRIPT_ACTIONS_TO_NODE24=true, submodules: recursive, flutter 3.24.5, flutter 3.22.3 for bridge
 # progversion, no IDD, 
 # changed: Replace engine with rustdesk custom flutter engine - default true (for win7)
 # changed: Install Rust toolchain. uses: deep-soft/rust-toolchain@master
@@ -631,12 +631,29 @@ jobs:
 #wbr - end
 
 #
+#1      - name: Install flutter
+#1        uses: deep-soft/flutter-action@v2
+#1        with:
+#1          channel: "stable"
+#1          flutter-version: ${{ env.FLUTTER_VERSION }}
+#1          cache: true
+
+      - name: Ensure unzip is available for Flutter
+        shell: bash
+        run: |
+          if ! command -v unzip >/dev/null; then
+            choco install unzip --yes --no-progress
+            echo "C:/ProgramData/chocolatey/bin" >> "$GITHUB_PATH"
+          fi
+
       - name: Install flutter
-        uses: deep-soft/flutter-action@v2
+        id: flutter
+        # subosito only ships an x64 Windows SDK (Flutter's release manifest lists x64 only)
+        uses: subosito/flutter-action@2783a3f08e1baf891508463f8c6653c258246225  # v2.12.0; https://github.com/subosito/flutter-action/issues/277
         with:
           channel: "stable"
           flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
+          architecture: x64
 
       - name: flutter no telemetry
         run: |
