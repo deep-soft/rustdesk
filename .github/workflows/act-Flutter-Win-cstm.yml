@@ -1,5 +1,5 @@
 # act-Flutter-Win-cstm.yml
-# 2026-12-21 01:00
+# 2026-12-22 15:35
 # flutter, vcpkg, neofetch, FORCE_JAVASCRIPT_ACTIONS_TO_NODE24=true, submodules: recursive, flutter 3.24.5, flutter 3.22.3 for bridge
 # progversion, no IDD, 
 # changed: Replace engine with rustdesk custom flutter engine - default true (for win7)
@@ -129,6 +129,9 @@ on:
         description: SED_STUFF_PARAMS
         default: "build.py"
         required: true
+
+permissions:
+  contents: read
 
 jobs:
 #wbr  generate-bridge:
