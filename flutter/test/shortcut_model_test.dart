@@ -157,6 +157,24 @@ class _SuperBinding extends _LegacyBinding {
   }
 }
 
+class _AltBinding extends _SuperBinding {
+  @override
+  Future<void> sessionInputKey(
+      {required SessionID sessionId,
+      required String name,
+      required bool down,
+      required bool press,
+      required bool alt,
+      required bool ctrl,
+      required bool shift,
+      required bool command,
+      dynamic hint}) async {
+    // Alt keeps the peer from releasing Alt before Ctrl.
+    if (press) expect([alt, command], [true, false]);
+    keyLog.add('$name ${press ? 'tap' : (down ? 'down' : 'up')}');
+  }
+}
+
 Future<void> _rawKey(InputModel input,
     {required int scan,
     required int key,
@@ -205,6 +223,23 @@ void main() {
   });
 
   tearDown(() => model.clear());
+
+  test('View Only hides virtual display controls until it is turned off', () {
+    platformFFI.setBindingForTesting(_ToolbarBinding());
+    final ffiModel = session.ffiModel;
+    ffiModel.pi
+      ..platform = kPeerPlatformWindows
+      ..version = '1.3.0';
+    ffiModel.pi.platformAdditions.addAll({
+      kPlatformAdditionsIsInstalled: true,
+      kPlatformAdditionsIddImpl: 'rustdesk_idd',
+    });
+    expect(showVirtualDisplayMenu(session), isTrue);
+    ffiModel.setViewOnly(session.id, true);
+    expect(showVirtualDisplayMenu(session), isFalse);
+    ffiModel.setViewOnly(session.id, false);
+    expect(showVirtualDisplayMenu(session), isTrue);
+  });
 
   for (final peer in [
     kPeerPlatformWindows,
@@ -286,6 +321,49 @@ void main() {
       binding.keyLog.clear();
       input.enterOrLeave(false);
       expect(binding.keyLog, ['VK_CONTROL tap', winUp]);
+    });
+  }
+
+  // Alt+Tab takes focus before Alt is released; the release replayed on blur
+  // must not be a lone Alt tap on Windows.
+  for (final (peer, mode, scan, key, perm, sent) in [
+    (kPeerPlatformLinux, kKeyMapMode, 37, 0xffe3, true, ['37 up']),
+    (
+      kPeerPlatformWindows,
+      kKeyMapMode,
+      64,
+      0xffe9,
+      true,
+      ['VK_CONTROL tap', '64 up']
+    ),
+    (
+      kPeerPlatformWindows,
+      kKeyLegacyMode,
+      64,
+      0xffe9,
+      true,
+      ['VK_CONTROL tap', 'VK_MENU up']
+    ),
+    (kPeerPlatformWindows, kKeyLegacyMode, 64, 0xffe9, false, <String>[]),
+  ]) {
+    test('$peer $mode blur releases key $scan (keyboard permission $perm)',
+        () async {
+      final binding = _AltBinding();
+      platformFFI.setBindingForTesting(binding);
+      session.ffiModel.pi.platform = peer;
+      session.ffiModel.setPermissions({'keyboard': perm});
+      final input = InputModel(WeakReference(session))..keyboardMode = mode;
+      addTearDown(() {
+        session.closed = true;
+        input.resetModifiers();
+        input.disposeRelativeMouseMode();
+        RawKeyboard.instance.clearKeysPressed();
+        session.ffiModel.dispose();
+      });
+      await _rawKey(input, scan: scan, key: key, alt: scan == 64);
+      binding.keyLog.clear();
+      input.releaseHeldKeys();
+      expect(binding.keyLog, sent);
     });
   }
 
