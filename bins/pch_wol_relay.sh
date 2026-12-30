@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pch_wol_relay.sh - version 2026-12-30 0313
+# pch_wol_relay.sh - version 2026-12-30 1700
 # Adds "WOL via another client" to the menu of a client: opens the RustDesk
 # terminal on a running computer from the same network and sends the WOL packet
 # from there. Only the computer you control from needs this change.
@@ -103,7 +103,6 @@ import '../../consts.dart';
 import '../../desktop/widgets/popup_menu.dart';
 import '../../models/peer_model.dart';
 import '../../models/platform_model.dart';
-import 'custom_groups.dart';
 
 /// How to wake one client.
 class WolRelayTarget {
@@ -129,8 +128,6 @@ class WolRelay {
   static const _shellStart = Duration(seconds: 3);
 
   static final _wolEntries = Expando<bool>();
-
-  static String _text(String ro, String en) => CustomGroups.text(ro, en);
 
   // ---------- MAC address and command ----------
 
@@ -203,14 +200,12 @@ class WolRelay {
     }
     if (!known) {
       showToast(
-          _text(
-              'WOL netrimis: clientul nu a apărut în Discovered, deci adresa MAC nu este cunoscută.',
-              'WOL not sent: this client was never seen in Discovered, so its MAC address is unknown.'),
+          'WOL not sent: this client was never seen in Discovered, so its MAC address is unknown.',
           timeout: const Duration(seconds: 6));
       return;
     }
     await bind.mainWol(id: id);
-    showToast(_text('WOL trimis', 'WOL sent'));
+    showToast('WOL sent');
   }
 
   static void _send(BuildContext context, WolRelayTarget target) {
@@ -258,6 +253,8 @@ class WolRelay {
       ..sort((a, b) =>
           helpers[a]!.toLowerCase().compareTo(helpers[b]!.toLowerCase()));
     final controller = TextEditingController(text: old?.mac ?? '');
+    final filter = TextEditingController();
+    final scroll = ScrollController();
     String? helper = old?.helper;
     var admin = old?.admin ?? false;
     String? macError, helperError;
@@ -268,10 +265,10 @@ class WolRelay {
         final mac = normalizeMac(controller.text);
         setState(() {
           macError = mac == null
-              ? _text('Adresă MAC greșită', 'Invalid MAC address')
+              ? 'Invalid MAC address'
               : null;
           helperError = helper == null
-              ? _text('Alege un client', 'Choose a client')
+              ? 'Choose a client'
               : null;
         });
         if (mac == null || helper == null) return;
@@ -286,38 +283,86 @@ class WolRelay {
         showToast(translate('Successful'));
       }
 
+      final words = filter.text.trim().toLowerCase();
+      final shown = [
+        for (final id in ids)
+          if (helpers[id]!.toLowerCase().contains(words)) id
+      ];
       return CustomAlertDialog(
-        title: Text('${_text('WOL prin alt client', 'WOL via another client')}: $name'),
+        title: Text('WOL via another client: $name'),
         contentBoxConstraints: const BoxConstraints(minWidth: 460, maxWidth: 460),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            DropdownButtonFormField<String>(
-              value: helper,
-              isExpanded: true,
+            // No drop-down list here: it would open behind this dialog.
+            Text(
+                'Running client in the same network: '
+                '${helper == null ? '-' : helpers[helper]}',
+                style: const TextStyle(fontSize: 13)),
+            const SizedBox(height: 6),
+            TextField(
+              controller: filter,
               decoration: InputDecoration(
-                labelText: _text('Client pornit din aceeași rețea',
-                    'Running client in the same network'),
-                errorText: helperError,
+                isDense: true,
+                prefixIcon: const Icon(Icons.search, size: 18),
+                hintText: 'Search by name or ID',
               ),
-              items: [
-                for (final id in ids)
-                  DropdownMenuItem(
-                      value: id,
-                      child: Text(helpers[id]!, overflow: TextOverflow.ellipsis)),
-              ],
-              onChanged: (v) => setState(() => helper = v),
+              onChanged: (_) => setState(() {}),
+            ).workaroundFreezeLinuxMint(),
+            Container(
+              height: 150,
+              width: double.infinity,
+              decoration: BoxDecoration(
+                  border: Border.all(color: Theme.of(context).dividerColor)),
+              child: Scrollbar(
+                controller: scroll,
+                thumbVisibility: true,
+                child: SingleChildScrollView(
+                  controller: scroll,
+                  child: Column(children: [
+                    for (final id in shown)
+                      InkWell(
+                        onTap: () => setState(() {
+                          helper = id;
+                          helperError = null;
+                        }),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 5),
+                          child: Row(children: [
+                            Icon(
+                                id == helper
+                                    ? Icons.radio_button_checked
+                                    : Icons.radio_button_unchecked,
+                                size: 16),
+                            const SizedBox(width: 8),
+                            Expanded(
+                                child: Text(helpers[id]!,
+                                    overflow: TextOverflow.ellipsis)),
+                          ]),
+                        ),
+                      ),
+                    if (shown.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Text('No Windows client found'),
+                      ),
+                  ]),
+                ),
+              ),
             ),
+            if (helperError != null)
+              Text(helperError!,
+                  style: TextStyle(
+                      fontSize: 12, color: Theme.of(context).colorScheme.error)),
             const SizedBox(height: 12),
             TextField(
               controller: controller,
               decoration: InputDecoration(
-                labelText: _text('Adresa MAC a calculatorului oprit',
-                    'MAC address of the computer to wake'),
+                labelText: 'MAC address of the computer to wake',
                 hintText: 'AA-BB-CC-DD-EE-FF',
-                helperText: _text('Se află pe acel calculator cu: getmac /v',
-                    'Shown on that computer by: getmac /v'),
+                helperText: 'Shown on that computer by: getmac /v',
                 errorText: macError,
               ),
             ).workaroundFreezeLinuxMint(),
@@ -327,9 +372,7 @@ class WolRelay {
               contentPadding: EdgeInsets.zero,
               controlAffinity: ListTileControlAffinity.leading,
               title: Text(
-                  _text(
-                      'Terminal ca administrator (când nimeni nu este logat în Windows pe clientul pornit)',
-                      'Terminal as administrator (when nobody is logged in to Windows on the running client)'),
+                  'Terminal as administrator (when nobody is logged in to Windows on the running client)',
                   style: const TextStyle(fontSize: 13)),
               onChanged: (v) => setState(() => admin = v == true),
             ),
@@ -376,13 +419,12 @@ class WolRelay {
     final saved = target(peer.id);
     result.insertAll(position, [
       if (saved != null)
-        _button('${_text('WOL prin', 'WOL via')} ${_name(saved.helper)}',
+        _button('WOL via ${_name(saved.helper)}',
             padding, () => _send(context, saved)),
       _button(
           saved == null
-              ? _text('WOL prin alt client...', 'WOL via another client...')
-              : _text('Setări WOL prin alt client...',
-                  'WOL via another client: settings...'),
+              ? 'WOL via another client...'
+              : 'WOL via another client: settings...',
           padding,
           () => settingsDialog(context, peer)),
     ]);
@@ -446,9 +488,7 @@ class WolRelay {
     if (message.startsWith('Reconnected')) {
       // Something may be running there: let the user decide.
       showToast(
-          _text(
-              'WOL netrimis: s-a reluat un terminal mai vechi. Închide-l cu "exit" și încearcă din nou.',
-              'WOL not sent: an older terminal was resumed. Close it with "exit" and try again.'),
+          'WOL not sent: an older terminal was resumed. Close it with "exit" and try again.',
           timeout: const Duration(seconds: 8));
       return;
     }

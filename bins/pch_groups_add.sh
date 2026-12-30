@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pch_groups_add.sh - version 2026-12-30 0245
+# pch_groups_add.sh - version 2026-12-30 1700
 # Adds a "Groups" tab to RustDesk, with custom groups of clients.
 # Written and tested for RustDesk 1.5.5.
 #
@@ -137,7 +137,7 @@ class CustomGroupPeerCard extends BasePeerCard {
     menuItems.add(MenuEntryDivider());
     menuItems.add(MenuEntryButton<String>(
       childBuilder: (TextStyle? style) => Text(
-        CustomGroups.text('Scoate din grup', 'Remove from group'),
+        'Remove from group',
         style: style?.copyWith(color: Colors.red),
       ),
       proc: () => CustomGroups.removeFromCurrent([peer.id]),
@@ -197,13 +197,7 @@ class CustomGroups {
   static final Peers peersModel = Peers(
       name: 'custom group peer', loadEvent: _loadEvent, getInitPeers: null);
 
-  // ---------- texts ----------
-
-  /// Romanian only when RustDesk itself shows its texts in Romanian.
-  static String text(String ro, String en) =>
-      translate('Cancel') == 'Anulează' ? ro : en;
-
-  static String get tabTitle => text('Grupuri', 'Groups');
+  static String get tabTitle => 'Groups';
 
   // ---------- load and save ----------
 
@@ -327,13 +321,13 @@ class CustomGroups {
       submit() async {
         final name = controller.text.trim();
         if (name.isEmpty) {
-          setState(() => error = text('Scrie un nume', 'Enter a name'));
+          setState(() => error = 'Enter a name');
           return;
         }
         if (groups.any((g) =>
             g != group && g.name.toLowerCase() == name.toLowerCase())) {
           setState(() => error =
-              text('Există deja un grup cu acest nume', 'Name already exists'));
+              'Name already exists');
           return;
         }
         close();
@@ -355,7 +349,7 @@ class CustomGroups {
 
       return CustomAlertDialog(
         title: Text(
-            group == null ? text('Grup nou', 'New group') : translate('Rename')),
+            group == null ? 'New group' : translate('Rename')),
         content: TextField(
           controller: controller,
           autofocus: true,
@@ -393,7 +387,7 @@ class CustomGroups {
               () => group.ids.contains(peer.id)
                   ? removePeers(group, [peer.id])
                   : addPeers(group, [peer.id])),
-        _menuButton(text('Grup nou...', 'New group...'), Icons.add, padding,
+        _menuButton('New group...', Icons.add, padding,
             () => editDialog(ids: [peer.id])),
       ],
     );
@@ -423,7 +417,7 @@ class CustomGroups {
   /// Button that adds all selected clients to a group.
   static Widget selectionButton(PeerTabModel model) {
     return PopupMenuButton<int>(
-      tooltip: text('Adaugă în grup', 'Add to group'),
+      tooltip: 'Add to group',
       padding: EdgeInsets.zero,
       onSelected: (index) {
         final ids = model.selectedPeers.map((p) => p.id).toList();
@@ -440,7 +434,7 @@ class CustomGroups {
         PopupMenuItem(
             value: -1,
             height: 36,
-            child: Text(text('Grup nou...', 'New group...'))),
+            child: Text('New group...')),
       ],
       child: const Icon(Icons.create_new_folder).marginOnly(left: 6),
     );
@@ -482,7 +476,7 @@ class CustomGroupsView extends StatelessWidget {
                   selected: i == index,
                   onSelected: (_) => CustomGroups.select(i),
                 ),
-              _button(Icons.add, CustomGroups.text('Grup nou', 'New group'),
+              _button(Icons.add, 'New group',
                   () => CustomGroups.editDialog()),
               if (group != null) ...[
                 _button(Icons.edit, translate('Rename'),
