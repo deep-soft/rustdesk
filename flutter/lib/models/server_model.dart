@@ -168,7 +168,11 @@ class ServerModel with ChangeNotifier {
             hideCmWindow();
             if (_zeroClientLengthCounter++ == 12) {
               // 6 second
-              windowManager.close();
+              if (await bind.cmStopIfIdle()) {
+                windowManager.close();
+              } else {
+                _zeroClientLengthCounter = 0;
+              }
             }
           } else {
             _zeroClientLengthCounter = 0;
@@ -689,7 +693,9 @@ class ServerModel with ChangeNotifier {
   void sendLoginResponse(Client client, bool res) async {
     if (res) {
       bind.cmLoginRes(connId: client.id, res: res);
-      if (!client.isFileTransfer && !client.isTerminal) {
+      if (!client.isFileTransfer &&
+          !client.isTerminal &&
+          client.portForward.isEmpty) {
         parent.target?.invokeMethod("start_capture");
       }
       parent.target?.invokeMethod("cancel_notification", client.id);
