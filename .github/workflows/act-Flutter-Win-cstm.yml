@@ -1,6 +1,6 @@
 # act-Flutter-Win-cstm.yml
-# 2026-12-22 15:35
-# flutter, vcpkg, neofetch, FORCE_JAVASCRIPT_ACTIONS_TO_NODE24=true, submodules: recursive, flutter 3.24.5, flutter 3.22.3 for bridge
+# 2026-12-30 14:40
+# # [MOD ], flutter, vcpkg, neofetch, FORCE_JAVASCRIPT_ACTIONS_TO_NODE24=true, submodules: recursive, flutter 3.24.5, flutter 3.22.3 for bridge
 # progversion, no IDD, 
 # changed: Replace engine with rustdesk custom flutter engine - default true (for win7)
 # changed: Install Rust toolchain. uses: deep-soft/rust-toolchain@master
@@ -327,6 +327,27 @@ jobs:
           env_variable: ASSET_SRC
         # archive name is ${{ env.ZIP_RELEASE_ARCHIVE }}
 
+      # [MOD 1]
+      - name: Add groups of clients
+        shell: bash
+        run: |
+          tr -d '\r' < bins/pch_groups_add.sh > "$RUNNER_TEMP/pch_groups_add.sh"
+          bash "$RUNNER_TEMP/pch_groups_add.sh" .
+
+      # [MOD 8]
+      - name: Switch off external STUN servers
+        shell: bash
+        run: |
+          tr -d '\r' < bins/pch_stun_off.sh > "$RUNNER_TEMP/pch_stun_off.sh"
+          bash "$RUNNER_TEMP/pch_stun_off.sh" .
+
+      # [MOD 9]
+      - name: Add WOL via another client
+        shell: bash
+        run: |
+          tr -d '\r' < bins/pch_wol_relay.sh > "$RUNNER_TEMP/pch_wol_relay.sh"
+          bash "$RUNNER_TEMP/pch_wol_relay.sh" .
+
       - name: Prepare for patch 1
         continue-on-error: false
         shell: bash
@@ -519,16 +540,12 @@ jobs:
           echo "$RDSK_PCH_SH_CLN" | base64 --decode > ./RDSK_PCH_SH_CLN.sh
           bash ./RDSK_PCH_SH_CLN.sh;
 
-      - name: patch src/lang.rs
-        continue-on-error: true
+      # [MOD 2]
+      - name: Keep only English
         shell: bash
         run: |
-          if [[ -f bins/lang.rs ]]; then
-            cp -f -p bins/lang.rs src/lang.rs;
-            echo "cat src/lang.rs - begin";
-            cat src/lang.rs;
-            echo "cat src/lang.rs - end";
-          fi
+          tr -d '\r' < bins/pch_english_only.sh > "$RUNNER_TEMP/pch_english_only.sh"
+          bash "$RUNNER_TEMP/pch_english_only.sh" .
 
       - name: sed-stuff-auto
         continue-on-error: true
@@ -550,6 +567,13 @@ jobs:
           DEBUG_MODE_2: ${{ inputs.DEBUG_MODE }}
         run: |
           bash bins/sed-stuff.sh "_" "${{ inputs.SED_STUFF_PARAMS }}"
+
+      # [MOD 3]
+      - name: Check the changes
+        shell: bash
+        run: |
+          tr -d '\r' < bins/pch_check_mods.sh > "$RUNNER_TEMP/pch_check_mods.sh"
+          bash "$RUNNER_TEMP/pch_check_mods.sh" .
 
       - name: Create source archive 1
         continue-on-error: true
@@ -604,7 +628,8 @@ jobs:
         shell: bash
         run: |
           cargo install flutter_rust_bridge_codegen --version ${{ env.FLUTTER_RUST_BRIDGE_VERSION }} --features "uuid" --locked
-          pushd flutter && cp pubspec.yaml pubspec.yaml-org && popd
+          # [MOD 4] also keep pubspec.lock, otherwise the build uses other package versions
+          pushd flutter && cp pubspec.yaml pubspec.yaml-org && cp pubspec.lock pubspec.lock-org && popd
           pushd flutter && sed -i -e 's/extended_text: 14.0.0/extended_text: 13.0.0/g' pubspec.yaml && flutter pub get && popd
 
       - name: Run flutter rust bridge
@@ -617,7 +642,7 @@ jobs:
       - name: restore extended_text in pubspec.yaml
         shell: bash
         run: |
-          pushd flutter && cp pubspec.yaml-org pubspec.yaml && popd
+          pushd flutter && cp pubspec.yaml-org pubspec.yaml && cp pubspec.lock-org pubspec.lock && popd
           # pushd flutter && sed -i -e 's/extended_text: 13.0.0/extended_text: 14.0.0/g' pubspec.yaml && flutter pub get && popd
 
       - name: Upload Artifact
@@ -819,31 +844,37 @@ jobs:
         continue-on-error: true
         run: |
           Invoke-WebRequest -Uri https://github.com/rustdesk-org/rdev/releases/download/usbmmidd_v2/usbmmidd_v2.zip -OutFile usbmmidd_v2.zip
+          # [MOD 5]
+          if ((Get-FileHash usbmmidd_v2.zip -Algorithm SHA256).Hash -ne '629b51e9944762bae73948171c65d09a79595cf4c771a82ebc003fbba5b24f51') { throw 'usbmmidd_v2.zip: SHA-256 mismatch' }
           Expand-Archive usbmmidd_v2.zip -DestinationPath .
           Remove-Item -Path usbmmidd_v2\Win32 -Recurse
+          Remove-Item -Path "usbmmidd_v2\deviceinstaller64.exe", "usbmmidd_v2\deviceinstaller.exe", "usbmmidd_v2\usbmmidd.bat"
           mv -Force .\usbmmidd_v2 .\flutter\build\windows\x64\runner\Release
 
       - name: Add printer driver
         continue-on-error: true
         run: |
-          # Download printer driver files and extract them to ./rustdesk
+          # Download printer driver files and extract them to the Release folder
+          # [MOD 6]
+          $release = './flutter/build/windows/x64/runner/Release'
           try {
             Invoke-WebRequest -Uri https://github.com/rustdesk/hbb_common/releases/download/driver/rustdesk_printer_driver_v4-1.4.zip -OutFile rustdesk_printer_driver_v4-1.4.zip
             Invoke-WebRequest -Uri https://github.com/rustdesk/hbb_common/releases/download/driver/printer_driver_adapter.zip -OutFile printer_driver_adapter.zip
-            Invoke-WebRequest -Uri https://github.com/rustdesk/hbb_common/releases/download/driver/sha256sums -OutFile sha256sums
+
 
             # Check and move the files
-            $checksum_driver = (Select-String -Path .\sha256sums -Pattern '^([a-fA-F0-9]{64}) \*rustdesk_printer_driver_v4-1.4\.zip$').Matches.Groups[1].Value
+            # [MOD 7]
+            $checksum_driver = 'c4cf4d3b48c4d9079b243edc43bb1db03b076282bc259c9f49883e9db20fa8b5'
             $downloadsum_driver = Get-FileHash -Path rustdesk_printer_driver_v4-1.4.zip -Algorithm SHA256
-            $checksum_adapter = (Select-String -Path .\sha256sums -Pattern '^([a-fA-F0-9]{64}) \*printer_driver_adapter\.zip$').Matches.Groups[1].Value
+            $checksum_adapter = 'e90e5d52c8807b4c6293c78a52479338715e0bf396b1b34802777b8c452e6781'
             $downloadsum_adapter = Get-FileHash -Path printer_driver_adapter.zip -Algorithm SHA256
             if ($checksum_driver -eq $downloadsum_driver.Hash -and $checksum_adapter -eq $downloadsum_adapter.Hash) {
                 Write-Output "rustdesk_printer_driver_v4-1.4, checksums match, extract the file."
                 Expand-Archive rustdesk_printer_driver_v4-1.4.zip -DestinationPath .
-                mkdir ./rustdesk/drivers
-                mv -Force .\rustdesk_printer_driver_v4-1.4 ./rustdesk/drivers/RustDeskPrinterDriver
+                mkdir "$release/drivers"
+                mv -Force .\rustdesk_printer_driver_v4-1.4 "$release/drivers/RustDeskPrinterDriver"
                 Expand-Archive printer_driver_adapter.zip -DestinationPath .
-                mv -Force .\printer_driver_adapter.dll ./rustdesk
+                mv -Force .\printer_driver_adapter.dll "$release"
             } elseif ($checksum_driver -ne $downloadsum_driver.Hash) {
                 Write-Output "rustdesk_printer_driver_v4-1.4, checksums do not match, ignore the file."
             } else {
