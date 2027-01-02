@@ -1,0 +1,243 @@
+# act-Flutter-Win-cstm-mod.yml
+# 2027-01-02 14:30
+# The steps are in bins/zone-00-pre ... bins/zone-13-vcpkg-arc (action.yml)
+# The [MOD] scripts are started from bins/mods-1, mods-2 and mods-3, called by zone-02-pch
+# vcpkg cache, flutter, vcpkg, neofetch, FORCE_JAVASCRIPT_ACTIONS_TO_NODE24=true, submodules: recursive, flutter 3.24.5, flutter 3.22.3 for bridge
+# progversion, no IDD, 
+# Replace engine with rustdesk custom flutter engine - default true (w7)
+# Install Rust toolchain. uses: deep-soft/rust-toolchain@master
+# windows-2022, sed-stuff, sha256 for self-extract
+# runner.rc, change ProductVersion, Copyright 2024, vcpkg
+name: act - Flutter - Win - custom + groups
+
+env:
+  GUI:                         "Windows"
+  TAG_NAME:                    "Win-cstm"
+  TAG_VERSION:                 "rdsk-v1.2.1"
+  TAG_BUILD:                   "-b"
+  TAG_REF:                     "0000000"
+  PROG_NAME:                   "rdsk"
+  PROG_VERSION:                "v1.0.0"
+  VERSION:                     "1.0.0"
+  DEBUG_LS:                    "yes"
+  # To make a custom build with your own servers set the below secret values
+  RS_PUB_KEY:                  '${{ secrets.RS_PUB_KEY        }}'
+  RENDEZVOUS_SERVER:           '${{ secrets.RENDEZVOUS_SERVER }}'
+  API_SERVER:                  '${{ secrets.API_SERVER        }}'
+  RDSK_PCH_SH_PRE:             '${{ secrets.RDSK_PCH_SH_PRE   }}'
+  RDSK_PCH_SH:                 '${{ secrets.RDSK_PCH_SH       }}'
+  RDSK_PCH_HL:                 '${{ secrets.RDSK_PCH_HL       }}'
+  RDSK_PCH_SH2:                '${{ secrets.RDSK_PCH_SH2      }}'
+  RDSK_PCH_SH4:                '${{ secrets.RDSK_PCH_SH4      }}'
+  RDSK_PCH_SH4B:               '${{ secrets.RDSK_PCH_SH4B     }}'
+  RDSK_PCH_SH_CLN:             '${{ secrets.RDSK_PCH_SH_CLN   }}'
+  RUST_VERSION:                "1.75" # was "rust-1.76.0"
+  WIN_RUST_VERSION:            "1.75"
+  MAC_RUST_VERSION:            "1.81"
+  LLVM_VERSION:                "15.0.6"
+#  FLUTTER_VERSION:             "3.16.9"
+#  FLUTTER_VERSION:             "3.19.6"
+  BRIDGE_FLUTTER_VERSION:      "3.22.3" # flutter for bridge is "3.22.3"
+  ANDROID_FLUTTER_VERSION:     "3.24.5"
+  FLUTTER_VERSION:             "3.24.5" # bridge is "3.22.3"
+  FLUTTER_RUST_BRIDGE_VERSION: "1.80.1"
+  FLUTTER_ELINUX_VERSION:      "3.16.9"
+  FLUTTER_ELINUX_COMMIT_ID:    "c02bd16e1630f5bd690b85c5c2456ac1920e25af"
+  # VCPKG_COMMIT_ID:             "8eb57355a4ffb410a2e94c07b4dca2dffbee8e50"  # vcpkg version: 2023.10.19 # for multiarch gcc compatibility
+  # VCPKG_COMMIT_ID:             "f7423ee180c4b7f40d43402c2feb3859161ef625"  # vcpkg version: 2024.06.15
+  # VCPKG_COMMIT_ID:             "1de2026f28ead93ff1773e6e680387643e914ea1"  # vcpkg version: 2024.07.12
+  # VCPKG_COMMIT_ID:             "b2cb0da531c2f1f740045bfe7c4dac59f0b2b69c"  # vcpkg version: 2024.11.16
+  # VCPKG_COMMIT_ID:             "6f29f12e82a8293156836ad81cc9bf5af41fe836"  # vcpkg version: 2025.01.13
+  # VCPKG_COMMIT_ID:             "120deac3062162151622ca4860575a33844ba10b"  # vcpkg version: 2025.08.27
+  VCPKG_COMMIT_ID:             "9e593bb18ea69cc5095e012465dcd675a822ed0d"  # vcpkg version: 2026.07.29
+  VCPKG_DIRECTORY:             "C:\\vcpkg"
+  VCPKG_BINARY_SOURCES:        "clear" # [MOD 14] x-gha was removed from vcpkg
+  CARGO_NDK_VERSION:           "3.1.2"
+  NDK_VERSION:                 "r27c" # was "r27", "r26b", "r26d"
+  #signing keys env variable checks
+  ANDROID_SIGNING_KEY:         '${{ secrets.ANDROID_SIGNING_KEY }}'
+  #  signingKeyBase64:         '${{ secrets.ANDROID_SIGNING_KEY }}'
+  #  alias:                    '${{ secrets.ANDROID_ALIAS }}'
+  #  keyStorePassword:         '${{ secrets.ANDROID_KEY_STORE_PASSWORD }}'
+  #  keyPassword:              '${{ secrets.ANDROID_KEY_PASSWORD }}'
+  MACOS_P12_BASE64:            '${{ secrets.MACOS_P12_BASE64 }}'
+  cargo_clippy_log:            "cargo-clippy.log"
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+on:
+#  schedule:
+#    # schedule build every night
+#    - cron: "0 0 * * *"
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      custom_TAG_NAME:
+        description: custom TAG_NAME
+        default: "Win-cstm"
+        required: true
+      flutter_version:
+        description: flutter version (prev 3.19.6)
+        default: "3.24.5"
+        required: true
+        # FLUTTER_VERSION
+      replace_flutter_engine:
+        description: Replace flutter engine (win7)
+        type: boolean
+        default: true
+        required: true
+      patch_4b:
+        description: patch 4b
+        type: boolean
+        default: true
+        required: true
+# skipped to add other input, max inputs: 10
+#      search_delete_runner_rc:
+#        description: search and delete runner.rc runner.res
+#        type: boolean
+#        default: false
+#        required: true
+      archive_SRC2:
+        description: Archive SRC2
+        type: boolean
+        default: false
+        required: true
+      archive_ALL:
+        description: Archive ALL
+        type: boolean
+        default: false
+        required: true
+      VCPKG_LIBYUV:
+        description: patch vcpkg/libyuv (from bins/zip)
+        type: boolean
+        default: false
+        required: true
+      vpkg_installed:
+        description: Archive vpkg_installed
+        type: boolean
+        default: false
+        required: true
+# skipped to add other input, max inputs: 10
+#      Replace_IDD_driver_WindowInjection:
+#        description: Replace IDD_driver and WindowInjection
+#        type: boolean
+#        default: false
+#        required: true
+      SED_STUFF:
+        description: SED_STUFF
+        type: boolean
+        default: false
+        required: true
+      SED_STUFF_PARAMS:
+        description: SED_STUFF_PARAMS
+        default: "build.py"
+        required: true
+
+# [MOD 13] without this, the steps that publish a release fail with the error 403
+permissions:
+  contents: write
+
+jobs:
+#wbr  generate-bridge:
+#wbr    uses: ./.github/workflows/act-build-bridge.yml
+#wbr    secrets: inherit
+
+  build-for-windows:
+    name: ${{ matrix.job.target }} (${{ matrix.job.os }})
+#wbr    needs: [generate-bridge]
+    runs-on: ${{ matrix.job.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        job:
+#         - { target: i686-pc-windows-msvc        , os: windows-2022 }
+#         - { target: x86_64-pc-windows-gnu       , os: windows-2022 }
+#          - { target: x86_64-pc-windows-msvc      , os: windows-2019 }
+          - { target: x86_64-pc-windows-msvc, os: windows-2022, arch: x86_64, vcpkg-triplet: x64-windows-static }
+#          - { target: x86_64-pc-windows-msvc      , os: windows-2022 }
+    steps:
+      # must be the first step: the zones are in bins, which comes with the source
+      - name: Checkout source code
+        uses: deep-soft/checkout@v6
+        with:
+          submodules: recursive
+
+      # system info, variables for the actions, flutter version
+      - name: Zone 00 - prepare
+        uses: ./bins/zone-00-pre
+        with:
+          flutter_version: ${{ inputs.flutter_version }}
+
+      # libyuv patch, version, date, archive src
+      - name: Zone 01 - version
+        uses: ./bins/zone-01-ver
+        with:
+          VCPKG_LIBYUV:    ${{ inputs.VCPKG_LIBYUV }}
+          custom_TAG_NAME: ${{ inputs.custom_TAG_NAME }}
+
+      # [MOD 1-3, 8-12, 15] bins/mods-1, custom scripts, bins/mods-2, sed-stuff, bins/mods-3
+      - name: Zone 02 - patches
+        uses: ./bins/zone-02-pch
+        with:
+          patch_4b:         ${{ inputs.patch_4b }}
+          SED_STUFF:        ${{ inputs.SED_STUFF }}
+          SED_STUFF_PARAMS: ${{ inputs.SED_STUFF_PARAMS }}
+
+      # archive src1, publish src and src1
+      - name: Zone 03 - publish sources
+        uses: ./bins/zone-03-pub-src
+
+      # LLVM, flutter rust bridge [MOD 4], Flutter and its engine
+      - name: Zone 04 - set up Flutter
+        uses: ./bins/zone-04-set-flutter
+        with:
+          replace_flutter_engine: ${{ inputs.replace_flutter_engine }}
+
+      # Rust toolchain and cache
+      - name: Zone 05 - set up Rust
+        uses: ./bins/zone-05-set-rust
+
+      # vcpkg, its cache [MOD 14] and the libraries
+      - name: Zone 06 - set up vcpkg
+        uses: ./bins/zone-06-set-vcpkg
+
+      # RustDesk, WindowInjection, virtual display and printer drivers [MOD 5-7]
+      - name: Zone 07 - build RustDesk
+        uses: ./bins/zone-07-bld-rustdesk
+
+      # sign the files from the Release folder
+      - name: Zone 08 - sign RustDesk
+        uses: ./bins/zone-08-sgn-rustdesk
+        with:
+          WINDOWS_PFX_BASE64:          ${{ secrets.WINDOWS_PFX_BASE64 }}
+          WINDOWS_PFX_PASSWORD:        ${{ secrets.WINDOWS_PFX_PASSWORD }}
+          WINDOWS_PFX_SHA1_THUMBPRINT: ${{ secrets.WINDOWS_PFX_SHA1_THUMBPRINT }}
+
+      # SHA256, zip and publish
+      - name: Zone 09 - zip portable
+        uses: ./bins/zone-09-zip-portable
+
+      # build, sign, SHA256
+      - name: Zone 10 - self-extracted exe
+        uses: ./bins/zone-10-exe-self
+        with:
+          WINDOWS_PFX_BASE64:          ${{ secrets.WINDOWS_PFX_BASE64 }}
+          WINDOWS_PFX_PASSWORD:        ${{ secrets.WINDOWS_PFX_PASSWORD }}
+          WINDOWS_PFX_SHA1_THUMBPRINT: ${{ secrets.WINDOWS_PFX_SHA1_THUMBPRINT }}
+
+      # archive src2, both releases
+      - name: Zone 11 - publish release
+        uses: ./bins/zone-11-pub-release
+        with:
+          archive_SRC2: ${{ inputs.archive_SRC2 }}
+
+      # only with the option archive_ALL
+      - name: Zone 12 - publish archive ALL
+        uses: ./bins/zone-12-pub-arc-all
+        with:
+          archive_ALL: ${{ inputs.archive_ALL }}
+
+      # vcpkg-installed and vcpkg-ALL, only with the option vpkg_installed
+      - name: Zone 13 - vcpkg archives
+        uses: ./bins/zone-13-vcpkg-arc
+        with:
+          vpkg_installed: ${{ inputs.vpkg_installed }}
