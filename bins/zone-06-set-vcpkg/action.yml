@@ -1,0 +1,40 @@
+# bins/zone-06-set-vcpkg/action.yml - version 2027-01-02 14:11 (Romania time)
+# Called from Flutter-Win-custom.yml with "uses: ./bins/zone-06-set-vcpkg".
+name: "Zone 06 - set up vcpkg"
+description: "vcpkg, its cache [MOD 14] and the libraries"
+
+runs:
+  using: composite
+  steps:
+    - name: Setup vcpkg with Github Actions binary cache
+      uses: deep-soft/run-vcpkg@v11
+      with:
+        vcpkgDirectory: ${{ env.VCPKG_DIRECTORY }}
+        vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+
+    # [MOD 14] the cache of the official 1.5.5 workflow. Without its files in
+    # .github/actions, the libraries are built again every time.
+    - name: Restore vcpkg binary cache
+      id: vcpkg-cache
+      if: ${{ hashFiles('.github/actions/vcpkg-cache-restore/action.yml') != '' }}
+      uses: ./.github/actions/vcpkg-cache-restore
+      with:
+        name: ${{ matrix.job.target }}
+
+    - name: Install vcpkg dependencies
+      env:
+        VCPKG_BINARY_SOURCES: ${{ steps.vcpkg-cache.outputs.binary-sources || 'clear' }}
+        VCPKG_DEFAULT_HOST_TRIPLET: ${{ matrix.job.vcpkg-triplet }}
+      shell: bash
+      # $VCPKG_ROOT/vcpkg install libvpx:x64-windows-static libyuv:x64-windows-static opus:x64-windows-static aom:x64-windows-static
+      # $VCPKG_ROOT/vcpkg install --triplet x64-windows-static --x-install-root="$VCPKG_ROOT/installed"
+      run: |
+        $VCPKG_ROOT/vcpkg install --triplet ${{ matrix.job.vcpkg-triplet }} --x-install-root="$VCPKG_ROOT/installed"
+
+    # [MOD 14]
+    - name: Save vcpkg binary cache
+      if: ${{ steps.vcpkg-cache.outcome == 'success' && hashFiles('.github/actions/vcpkg-cache-save/action.yml') != '' }}
+      continue-on-error: true
+      uses: ./.github/actions/vcpkg-cache-save
+      with:
+        name: ${{ matrix.job.target }}

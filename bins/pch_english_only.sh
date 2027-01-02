@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pch_english_only.sh - version 2026-12-30 0245
+# pch_english_only.sh - version 2026-12-30 02:45 (Romania time)
 # Keeps only the English language in RustDesk. It edits the official src/lang.rs
 # instead of replacing it with a copy that becomes outdated.
 # Written for RustDesk 1.5.5.

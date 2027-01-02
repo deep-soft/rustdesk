@@ -1,0 +1,148 @@
+# bins/zone-01-ver/action.yml - version 2027-01-02 14:11 (Romania time)
+# Called from Flutter-Win-custom.yml with "uses: ./bins/zone-01-ver".
+# Here the options arrive as text, so they are compared with 'true'.
+name: "Zone 01 - version"
+description: "libyuv patch, version, date, archive src"
+
+inputs:
+  VCPKG_LIBYUV:
+    description: "VCPKG_LIBYUV, from the workflow"
+    default: ""
+  custom_TAG_NAME:
+    description: "custom_TAG_NAME, from the workflow"
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: patch vcpkg/libyuv (from bins/zip)
+      if: ${{ inputs.VCPKG_LIBYUV == 'true' }}
+      continue-on-error: true
+      shell: bash
+      # rm -r res/vcpkg/libyuv
+      run: |
+        ls -la res/vcpkg
+
+    - name: patch vcpkg/libyuv (from bins/zip)
+      if: ${{ inputs.VCPKG_LIBYUV == 'true' }}
+      continue-on-error: true
+      shell: cmd
+      run: |
+        7z.exe x -ores/vcpkg/libyuv/ bins/libyuv-patch.zip
+        dir res\vcpkg
+        dir res\vcpkg\libyuv
+
+    - name: Set custom_TAG_NAME
+      shell: bash
+      run: |
+        if [[ "${{ inputs.custom_TAG_NAME }}" != "" ]]; then
+          echo "TAG_NAME=${{ inputs.custom_TAG_NAME }}" >> $GITHUB_ENV;
+        fi
+
+## -- read from toml - begin
+    - name: Read toml package.version
+      uses: deep-soft/toml-action@v2
+      id: read_toml_version
+      with:
+        file: 'Cargo.toml'
+        field: 'package.version'
+
+    - name: Set env.PROG_VERSION
+      shell: bash
+      run: |
+        echo "PROG_VERSION = ${{ env.PROG_VERSION }}"
+
+        echo "set PROG_VERSION with value from Cargo.toml"
+        _version_=${{ steps.read_toml_version.outputs.value }}
+        prog_version="v"$_version_
+
+        echo "PROG_VERSION = $prog_version"
+        echo "TAG_VERSION=${{ env.PROG_NAME }}-$prog_version"
+
+        echo "set env.PROG_VERSION with value from Cargo.toml"
+        echo "PROG_VERSION=$prog_version" >> $GITHUB_ENV
+        echo "VERSION=$_version_" >> $GITHUB_ENV
+        echo "TAG_VERSION=${{ env.PROG_NAME }}-$prog_version" >> $GITHUB_ENV
+
+    - name: Print env.PROG_VERSION
+      shell: bash
+      run: |
+        echo "show new value for env.PROG_VERSION"
+        echo "PROG_VERSION = ${{ env.PROG_VERSION }}"
+        echo "TAG_VERSION  = ${{ env.TAG_VERSION  }}"
+
+## -- read from toml - end
+
+# - get ref set build begin
+    - name: Get ref, set build version
+      shell: bash
+      run: |
+        _ref_all_=$(git log -1 --format='%H');
+        # _ref_=$(echo ${_ref_all_::7});
+        _date_=$(date +%Y%m%d-%H%M);
+        _date_YMD=$(date +%Y%m%d);
+        _date_YYMD=$(date +%y%m%d);
+        _date_y1MD=${_date_YYMD:1};
+        _ref_org_=${{ env.TAG_REF }};
+        _ref_len_="${#_ref_org_}";
+        _ref_=$(echo ${_ref_all_::$_ref_len_});
+        # echo "TAG_REF=$_ref_" >> $GITHUB_ENV;
+        TAG_REF=$_ref_;
+        _build_=$TAG_BUILD-$_date_-$_ref_;
+        
+        echo "TAG_BUILD=$_build_" >> $GITHUB_ENV;
+        echo "WORK_DIR_BASH=$(pwd)" >> $GITHUB_ENV;
+        echo "TAG_DATE=$_date_" >> $GITHUB_ENV;
+        echo "DATE_YMD=$_date_YMD" >> $GITHUB_ENV;
+        echo "DATE_YYMD=$_date_YYMD" >> $GITHUB_ENV;
+
+        echo "_date_y1MD=$_date_y1MD";
+
+        VERSION=${{ env.VERSION }};
+        echo "VERSION=$VERSION";
+        VERSION_COMMA=$(echo "$VERSION.$_date_y1MD" | tr "." ",");
+        echo "VERSION_COMMA=$VERSION_COMMA" >> $GITHUB_ENV;
+        
+    - name: Print env variables
+      shell: bash
+      run: |
+        DATE_YMD=${{ env.DATE_YMD }};
+        DATE_YYMD=${{ env.DATE_YYMD }};
+        VERSION=${{ env.VERSION }};
+        VERSION_COMMA=${{ env.VERSION_COMMA }};
+        echo "$DATE_YMD";
+        echo "$DATE_YYMD";
+        echo "$VERSION";
+        echo "$VERSION_COMMA";
+
+    - name: set WORK_DIR_OS
+      shell: cmd
+      run: |
+        set "WORK_DIR_OS=%CD:\=/%
+        echo WORK_DIR_OS=%WORK_DIR_OS%
+        echo WORK_DIR_OS=%WORK_DIR_OS%>> %GITHUB_ENV%
+        echo GITHUB_WORKSPACE=%GITHUB_WORKSPACE%
+
+    - name: Print ref, build version
+      shell: bash
+      run: |
+        echo "REF: ${{ env.TAG_REF }}
+        echo "BLD: ${{ env.TAG_BUILD }}
+        echo "${{ env.TAG_NAME }}-${{ env.TAG_BUILD }}" > ${{ env.WORK_DIR_BASH }}/_version_.txt
+        echo "${{ env.PROG_NAME }}-${{ env.VERSION }}-${{ matrix.job.target }}-${{ matrix.job.os }}" >> ${{ env.WORK_DIR_BASH }}/_version_.txt
+        echo "WORK_DIR_BASH=${{ env.WORK_DIR_BASH }}"
+        echo "WORK_DIR_OS=${{ env.WORK_DIR_OS }}"
+        echo GITHUB_WORKSPACE=$GITHUB_WORKSPACE
+
+    - name: Create source archive
+      continue-on-error: true
+      uses: deep-soft/zip-release@v5
+      with:
+        type: 'tar.xz'
+        filename: "${{ env.PROG_NAME }}-src-${{ env.VERSION }}-${{ matrix.job.target }}-${{ matrix.job.extra-build-features }}-${{ env.GUI }}-${{ matrix.job.os }}"
+        directory: '.'
+        exclusions: ''
+        recursive_exclusions: ''
+        path: '.'
+        env_variable: ASSET_SRC
+      # archive name is ${{ env.ZIP_RELEASE_ARCHIVE }}

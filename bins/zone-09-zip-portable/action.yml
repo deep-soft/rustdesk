@@ -1,0 +1,44 @@
+# bins/zone-09-zip-portable/action.yml - version 2027-01-02 14:11 (Romania time)
+# Called from Flutter-Win-custom.yml with "uses: ./bins/zone-09-zip-portable".
+name: "Zone 09 - zip portable"
+description: "SHA256, zip and publish"
+
+runs:
+  using: composite
+  steps:
+# Release zip portable - begin
+    - name: SHA256 for Release zip portable
+      continue-on-error: true
+      uses: deep-soft/sha-checksums@v1
+      with:
+        type: 'sha256'
+        filename: '${{ env.WORK_DIR_OS }}/${{ env.PROG_NAME }}-${{ env.VERSION }}-${{ matrix.job.target }}-${{ matrix.job.os }}.sha256'
+        directory: './flutter/build/windows/x64/runner/Release'
+        path: ''
+        ignore_git: true
+        # output env.SHA_SUMS
+
+    - name: Create Release zip portable
+      continue-on-error: true
+      uses: deep-soft/zip-release@v5
+      with:
+        type: 'zip'
+        filename: "${{ env.WORK_DIR_OS }}/${{ env.PROG_NAME }}-${{ env.VERSION }}-${{ matrix.job.target }}-${{ matrix.job.os }}"
+        directory: './flutter/build/windows/x64/runner/Release'
+        exclusions: ''
+        recursive_exclusions: ''
+        path: '.'
+        env_variable: ZIP_ARCHIVE_RELEASE
+      # archive name is ${{ env.ZIP_RELEASE_ARCHIVE }}
+
+    - name: Publish Release zip portable
+      continue-on-error: true
+      uses: deep-soft/action-gh-release@v3
+      with:
+        draft: true
+        tag_name: ${{ env.TAG_NAME }}
+        files: |
+          ${{ env.ZIP_ARCHIVE_RELEASE }}
+          ${{ env.SHA_SUMS }}
+          ${{ env.WORK_DIR_OS }}/_version_.txt
+# Release zip portable - end

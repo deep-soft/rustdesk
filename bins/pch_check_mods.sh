@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pch_check_mods.sh - version 2026-12-30 0313
+# pch_check_mods.sh - version 2027-01-01 22:48 (Romania time)
 # Checks that the custom changes were really applied to the RustDesk code.
 # Written for RustDesk 1.5.5. Run it after all the other scripts.
 #
@@ -81,7 +81,22 @@ else
   err "WOL via another client is missing"
 fi
 
-# 6. External addresses left in the code (warnings only).
+# 6. Scripts that are optional: checked only if they are in bins.
+W=flutter/lib/common/widgets
+optional() { # script, new file, changed file, text to find, description
+  [ -f "bins/$1" ] || return 0
+  if [ -f "$W/$2" ] && grep -qF "$4" "$3"; then
+    ok "$5 is in the code"
+  else
+    err "$5 is missing (bins/$1)"
+  fi
+}
+optional pch_view_only.sh view_only.dart "$W/peer_card.dart" 'ViewOnly.withMenu(' "View Only"
+optional pch_copy_table.sh copy_table.dart "$W/peer_tab_page.dart" 'CopyTable.copySelected(' "Copy to Clipboard"
+optional pch_select_options.sh select_options.dart "$W/peer_tab_page.dart" 'SelectOptions.button(' "Options for the selected clients"
+optional pch_file_favorites.sh file_favorites.dart flutter/lib/desktop/pages/file_manager_page.dart 'FileFavorites.button(' "Favorites in File Transfer"
+
+# 7. External addresses left in the code (warnings only).
 if grep -q 'const URL: &str = "https://api.rustdesk.com' libs/hbb_common/src/lib.rs; then
   warn "api.rustdesk.com (check for a new version) is still in libs/hbb_common/src/lib.rs"
 fi

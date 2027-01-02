@@ -1,0 +1,241 @@
+# bins/zone-02-pch/action.yml - version 2027-01-02 14:11 (Romania time)
+# Called from Flutter-Win-custom.yml with "uses: ./bins/zone-02-pch".
+# Here the options arrive as text, so they are compared with 'true'.
+# The custom scripts stay in GitHub Secrets; they arrive here through "env:" of the workflow.
+name: "Zone 02 - patches"
+description: "[MOD 1-3, 8-12, 15] bins/mods-1, custom scripts, bins/mods-2, sed-stuff, bins/mods-3"
+
+inputs:
+  patch_4b:
+    description: "patch_4b, from the workflow"
+    default: ""
+  SED_STUFF:
+    description: "SED_STUFF, from the workflow"
+    default: ""
+  SED_STUFF_PARAMS:
+    description: "SED_STUFF_PARAMS, from the workflow"
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    # [MOD 1, 8, 9, 10, 11, 12, 15] before the custom scripts
+    - name: My changes 1 - new functions
+      uses: ./bins/mods-1
+
+    - name: Prepare for patch 1
+      continue-on-error: false
+      shell: bash
+      run: |
+        echo "$RDSK_PCH_SH_PRE" | base64 --decode > ./RDSK_PCH_SH_PRE.sh
+        echo "$RDSK_PCH_SH" | base64 --decode > ./RDSK_PCH_SH.sh
+        echo "$RDSK_PCH_HL" | base64 --decode > ./RDSK_PTCH_HL.txt
+        echo prepatch 1 run
+        bash ./RDSK_PCH_SH_PRE.sh
+        echo Done prepatch 1
+        if [ "${{ env.DEBUG_LS }}" = "yes" ]; then
+          ls -l
+          pwd
+        fi
+
+    - name: Apply patch 1
+      # continue-on-error: true
+      shell: bash
+      env: 
+        SED_EXE: ${{ env.SED_EXE }}
+      run: |
+        echo patch 1 run_1
+        bash ./RDSK_PCH_SH.sh
+        echo patch 1 run_2
+        bash ./RDSK_PCH_SH.sh
+        echo patch 1 run_3
+        bash ./RDSK_PCH_SH.sh
+        echo Done patch 1
+        #cat ./libs/hbb_common/src/config.rs
+
+    - name: Prepare for patch 2
+      if: env.GUI == 'sciter'
+      continue-on-error: true
+      shell: bash
+      run: |
+        echo "$RDSK_PCH_SH2" | base64 --decode > ./RDSK_PCH_SH2.sh
+        if [ "${{ env.DEBUG_LS }}" = "yes" ]; then
+          ls -l
+          pwd
+        fi
+
+    - name: Apply patch 2
+      if: env.GUI == 'sciter'
+      # continue-on-error: true
+      shell: bash
+      run: |
+        echo patch 2
+        bash ./RDSK_PCH_SH2.sh
+        echo Done patch 2
+        if [ "${{ env.DEBUG_LS }}" = "yes" ]; then
+          ls -l
+          pwd
+        fi
+
+    - name: Apply patch 3
+      if: env.GUI == 'sciter'
+      # continue-on-error: true
+      shell: bash
+      run: |
+        echo patch 3
+        ./packfolder-windows.exe src/ui/ src/archived.rc -binary
+        echo Done patch 3
+        if [ "${{ env.DEBUG_LS }}" = "yes" ]; then
+          ls -l src
+          pwd
+        fi
+
+    - name: Apply patch 4
+      # continue-on-error: true
+      shell: bash
+      run: |
+        echo patch 4
+        echo "$RDSK_PCH_SH4" | base64 --decode > ./RDSK_PCH_SH2.sh
+        bash ./RDSK_PCH_SH2.sh
+        echo Done patch 4
+        if [ "${{ env.DEBUG_LS }}" = "yes" ]; then
+          ls -l
+          pwd
+        fi
+
+    - name: Apply patch 4b
+      continue-on-error: true
+      if: ${{ inputs.patch_4b == 'true' }}
+      shell: bash
+      run: |
+        echo "patch 4b";
+        echo "$RDSK_PCH_SH4B" | base64 --decode > ./RDSK_PCH_SH2.sh;
+        bash ./RDSK_PCH_SH2.sh;
+        echo "Done patch 4b";
+        if [ "${{ env.DEBUG_LS }}" = "yes" ]; then
+          ls -l;
+          pwd;
+        fi
+
+    - name: Add version information for winres
+      continue-on-error: true
+      shell: bash
+      run: |
+        # sed -i 's|}|    embed_resource::compile("../../flutter/windows/runner/Runner.rc", embed_resource::NONE);\n}|' ./libs/portable/build.rs
+        # sed -i 's|embed_resource::compile("icon.rc", embed_resource::NONE);|embed_resource::compile("../../flutter/windows/runner/Runner.rc", embed_resource::NONE);|' ./libs/portable/build.rs;
+        # sed -i 's|"icon.rc"|"../../flutter/windows/runner/Runner.rc"|' ./libs/portable/build.rs;
+        # sed -i 's|embed_resource::compile("icon.rc", embed_resource::NONE);|println!("cargo:rustc-link-lib=dylib:+verbatim=../../flutter/build/windows/runner/rustdesk.dir/Release/Runner.res");|' ./libs/portable/build.rs;
+        # sed -i 's|embed_resource::compile("icon.rc", embed_resource::NONE);|println!("cargo:rustc-link-lib=dylib:+verbatim=./flutter/build/windows/runner/rustdesk.dir/Release/Runner.res");|' ./libs/portable/build.rs;
+        # sed -i 's|embed_resource::compile("icon.rc", embed_resource::NONE);|println!("cargo:rustc-link-lib=dylib:+verbatim=./Runner.res");|' ./libs/portable/build.rs;
+        # sed -i 's|ProductName = "rustdesk"|ProductName = "rustdesk"\nFileVersion = "${{ env.VERSION }}.${{ env.DATE_YMD }}"\nProductVersion = "${{ env.VERSION }}${{ env.TAG_BUILD }}"|' ./libs/portable/Cargo.toml;
+        sed -i 's|\[package.metadata.winres\]|\[package.metadata.winres\]\nFileVersion = "${{ env.VERSION }}.${{ env.DATE_YMD }}"\nProductVersion = "${{ env.VERSION }}${{ env.TAG_BUILD }}"|' ./Cargo.toml;
+        sed -i 's|#\[cfg(all(windows, feature = "inline"))\]|#\[cfg(all(windows))\]|g' ./build.rs;
+        sed -i 's|\[package.metadata.winres\]|\[package.metadata.winres\]\nFileVersion = "${{ env.VERSION }}.${{ env.DATE_YMD }}"\nProductVersion = "${{ env.VERSION }}${{ env.TAG_BUILD }}"|' ./libs/portable/Cargo.toml;
+        sed -i 's|\[dependencies\]|\[dependencies\]\nembed-resource = "2.4.2"|' ./libs/portable/Cargo.toml;
+        echo "embed-resource = \"2.4.2\"" >> ./libs/portable/Cargo.toml;
+
+    - name: print Cargo.toml
+      continue-on-error: true
+      shell: bash
+      run: |
+        echo " ==> cat ./Cargo.toml"
+        cat ./Cargo.toml;
+        echo " ==> cat ./build.rs"
+        cat ./build.rs;
+        echo " ==> cat ./libs/portable/Cargo.toml"
+        cat ./libs/portable/Cargo.toml;
+        echo " ==> cat ./libs/portable/build.rs"
+        cat ./libs/portable/build.rs;
+
+    - name: ProductVersion, add date
+      continue-on-error: true
+      shell: bash
+      run: |
+        #sed -i 's|"FileVersion", VERSION_AS_STRING |"FileVersion", "${{ env.VERSION }}.${{ env.DATE_YMD }}" |' ./flutter/windows/runner/Runner.rc;
+        sed -i 's|"FileVersion", VERSION_AS_STRING |"FileVersion", "${{ env.VERSION_COMMA }}" |' ./flutter/windows/runner/Runner.rc;
+        sed -i 's|"ProductVersion", VERSION_AS_STRING |"ProductVersion", "${{ env.VERSION }}${{ env.TAG_BUILD }}" |' ./flutter/windows/runner/Runner.rc;
+        cat ./flutter/windows/runner/Runner.rc;
+        # change year in Copyright, 2023 to 2024
+        # sed -i 's|Copyright (C) 2023 com.carriez.|Copyright (C) 2024 com.carriez.|' ./flutter/windows/runner/Runner.rc;
+        # cat ./flutter/windows/runner/Runner.rc;
+
+    - name: Search runner.res
+      continue-on-error: true
+      shell: bash
+      run: |
+        runner_res=$(find . -name "Runner.res");
+        if [ "$runner_res" != "" ]; then
+          echo "0: Runner.res: $runner_res";
+          cp $runner_res ./Runner.res;
+          cp $runner_res ./libs/portable/Runner.res;
+        fi
+        runner_rc=$(find . -name "Runner.rc");
+        if [ "$runner_rc" != "" ]; then
+          echo "0: Runner.rc: $runner_rc";
+          cp $runner_rc ./Runner.rc;
+          cp $runner_rc ./libs/portable/Runner.rc;
+        fi
+
+    - name: Search and delete runner.rc runner.res
+      if: ${{ inputs.search_delete_runner_rc == 'true' }}
+      continue-on-error: true
+      shell: bash
+      run: |
+        runner_res=$(find . -name "Runner.res")
+        if [ "$runner_res" != "" ]; then
+          echo "0: Runner.res: $runner_res";
+          rm $runner_res || true;
+        fi
+        runner_rc=$(find . -name "Runner.rc")
+        if [ "$runner_rc" != "" ]; then
+          echo "0: Runner.rc: $runner_rc"
+          rm $runner_rc || true;
+          runner_rc_cmake=$(grep "Runner.rc" ./flutter/windows/runner/CMakeLists.txt || true);
+          echo "runner_rc_cmake=$runner_rc_cmake";
+          sed -i '/\"Runner.rc\"/d' ./flutter/windows/runner/CMakeLists.txt;
+          runner_rc_cmake=$(grep "Runner.rc" ./flutter/windows/runner/CMakeLists.txt || true);
+          echo "runner_rc_cmake=$runner_rc_cmake";
+        fi
+
+    - name: Cleanup after patch
+      continue-on-error: true
+      shell: bash
+      run: |
+        echo "$RDSK_PCH_SH_CLN" | base64 --decode > ./RDSK_PCH_SH_CLN.sh
+        bash ./RDSK_PCH_SH_CLN.sh;
+
+    # [MOD 2] after the custom scripts
+    - name: My changes 2 - only English
+      uses: ./bins/mods-2
+
+    - name: sed-stuff-auto
+      continue-on-error: true
+      shell: bash
+      env:
+        DEBUG_MODE_1: ${{ inputs.DEBUG_MODE }}
+        DEBUG_MODE_2: ${{ inputs.DEBUG_MODE }}
+      run: |
+        if [[ -f bins/sed-stuff-auto.txt ]]; then
+          bash bins/sed-stuff.sh "bins/sed-stuff-auto.txt" "${{ inputs.SED_STUFF_PARAMS }}"
+        fi
+
+    - name: sed-stuff
+      if: ${{ inputs.SED_STUFF == 'true' }}
+      continue-on-error: true
+      shell: bash
+      env:
+        DEBUG_MODE_1: ${{ inputs.DEBUG_MODE }}
+        DEBUG_MODE_2: ${{ inputs.DEBUG_MODE }}
+      run: |
+        bash bins/sed-stuff.sh "_" "${{ inputs.SED_STUFF_PARAMS }}"
+
+    # [MOD 3] the last check, after all the changes
+    - name: My changes 3 - check
+      uses: ./bins/mods-3
+
+    # The custom scripts can also change the text in these files: take back the
+    # original ones, because the next zones are read only after this point.
+    - name: Restore the zone files
+      shell: bash
+      run: |
+        git checkout -- 'bins/zone-*'

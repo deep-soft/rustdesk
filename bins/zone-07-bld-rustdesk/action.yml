@@ -1,0 +1,99 @@
+# bins/zone-07-bld-rustdesk/action.yml - version 2027-01-02 14:11 (Romania time)
+# Called from Flutter-Win-custom.yml with "uses: ./bins/zone-07-bld-rustdesk".
+name: "Zone 07 - build RustDesk"
+description: "RustDesk, WindowInjection, virtual display and printer drivers [MOD 5-7]"
+
+runs:
+  using: composite
+  steps:
+    - name: Install brotli
+      shell: bash
+      run: |
+        pip uninstall brotli
+        pip install brotli
+
+    - name: Build rustdesk
+      continue-on-error: false
+      shell: bash
+      # echo "BUILD: python3 build.py --portable --hwcodec --flutter --gpucodec --feature IddDriver"
+      # python3 build.py --portable --hwcodec --flutter --gpucodec --feature IddDriver
+      # echo "BUILD: python3 build.py --portable --hwcodec --flutter --gpucodec "
+      # python3 build.py --portable --hwcodec --flutter --gpucodec
+      run: |
+        # echo "BUILD: python3 build.py --portable --hwcodec --flutter --gpucodec --skip-portable-pack";
+        # python3 build.py --portable --hwcodec --flutter --gpucodec --skip-portable-pack;
+        echo "python3 build.py --portable --hwcodec --flutter --vram --skip-portable-pack";
+        python3 build.py --portable --hwcodec --flutter --vram --skip-portable-pack;
+
+# RustDeskTempTopMostWindow
+    - name: Add MSBuild to PATH
+      uses: deep-soft/setup-msbuild@v2
+
+    - name: Prepare Build RustDeskTempTopMostWindow
+      shell: bash
+      run: |
+        git clone https://github.com/rustdesk-org/RustDeskTempTopMostWindow RustDeskTempTopMostWindow
+        pushd RustDeskTempTopMostWindow
+        # git checkout 53b548a5398624f7149a382000397993542ad796
+        git checkout ecd8d6a139eee76845ea66423fb739af450fda90
+        popd
+        
+    - name: Build RustDeskTempTopMostWindow
+      env:
+        project_path: WindowInjection/WindowInjection.vcxproj
+        build_output_dir: RustDeskTempTopMostWindow/WindowInjection/x64/Release
+        platform: 'x64'
+        Configuration: 'Release'
+        target_version: 'Windows10'
+      shell: pwsh
+      run: |
+        pushd RustDeskTempTopMostWindow
+        msbuild ${{ env.project_path }} -p:Configuration=${{ env.Configuration }} -p:Platform=${{ env.platform }} /p:TargetVersion=${{ env.target_version }}
+        popd
+        cp ./RustDeskTempTopMostWindow/WindowInjection/x64/Release/WindowInjection.dll ./flutter/build/windows/x64/runner/Release/WindowInjection.dll
+# RustDeskTempTopMostWindow
+
+    - name: Add usbmmidd_v2.zip
+      continue-on-error: true
+      shell: pwsh
+      run: |
+        Invoke-WebRequest -Uri https://github.com/rustdesk-org/rdev/releases/download/usbmmidd_v2/usbmmidd_v2.zip -OutFile usbmmidd_v2.zip
+        # [MOD 5] file check and cleanup from the official 1.5.5 workflow
+        if ((Get-FileHash usbmmidd_v2.zip -Algorithm SHA256).Hash -ne '629b51e9944762bae73948171c65d09a79595cf4c771a82ebc003fbba5b24f51') { throw 'usbmmidd_v2.zip: SHA-256 mismatch' }
+        Expand-Archive usbmmidd_v2.zip -DestinationPath .
+        Remove-Item -Path usbmmidd_v2\Win32 -Recurse
+        Remove-Item -Path "usbmmidd_v2\deviceinstaller64.exe", "usbmmidd_v2\deviceinstaller.exe", "usbmmidd_v2\usbmmidd.bat"
+        mv -Force .\usbmmidd_v2 .\flutter\build\windows\x64\runner\Release
+
+    - name: Add printer driver
+      continue-on-error: true
+      shell: pwsh
+      run: |
+        # Download printer driver files and extract them to the Release folder
+        # [MOD 6] they used to go to ./rustdesk, a folder that is not packaged
+        $release = './flutter/build/windows/x64/runner/Release'
+        try {
+          Invoke-WebRequest -Uri https://github.com/rustdesk/hbb_common/releases/download/driver/rustdesk_printer_driver_v4-1.4.zip -OutFile rustdesk_printer_driver_v4-1.4.zip
+          Invoke-WebRequest -Uri https://github.com/rustdesk/hbb_common/releases/download/driver/printer_driver_adapter.zip -OutFile printer_driver_adapter.zip
+
+          # Check and move the files
+          # [MOD 7] checksums from the official 1.5.5 workflow
+          $checksum_driver = 'c4cf4d3b48c4d9079b243edc43bb1db03b076282bc259c9f49883e9db20fa8b5'
+          $downloadsum_driver = Get-FileHash -Path rustdesk_printer_driver_v4-1.4.zip -Algorithm SHA256
+          $checksum_adapter = 'e90e5d52c8807b4c6293c78a52479338715e0bf396b1b34802777b8c452e6781'
+          $downloadsum_adapter = Get-FileHash -Path printer_driver_adapter.zip -Algorithm SHA256
+          if ($checksum_driver -eq $downloadsum_driver.Hash -and $checksum_adapter -eq $downloadsum_adapter.Hash) {
+              Write-Output "rustdesk_printer_driver_v4-1.4, checksums match, extract the file."
+              Expand-Archive rustdesk_printer_driver_v4-1.4.zip -DestinationPath .
+              mkdir "$release/drivers"
+              mv -Force .\rustdesk_printer_driver_v4-1.4 "$release/drivers/RustDeskPrinterDriver"
+              Expand-Archive printer_driver_adapter.zip -DestinationPath .
+              mv -Force .\printer_driver_adapter.dll "$release"
+          } elseif ($checksum_driver -ne $downloadsum_driver.Hash) {
+              Write-Output "rustdesk_printer_driver_v4-1.4, checksums do not match, ignore the file."
+          } else {
+              Write-Output "printer_driver_adapter.dll, checksums do not match, ignore the file."
+          }
+        } catch {
+            Write-Host "Ingore the printer driver error."
+        }

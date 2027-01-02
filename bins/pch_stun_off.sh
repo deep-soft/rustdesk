@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# pch_stun_off.sh - version 2026-12-30 0254
-# Stops contacting the built-in external STUN servers
+# pch_stun_off.sh - version 2026-12-30 02:54 (Romania time)
+# Stops RustDesk from contacting the built-in external STUN servers
 # (Cloudflare, Google, Antisip, Nextcloud).
 # Written for RustDesk 1.5.5.
 #

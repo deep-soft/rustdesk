@@ -1,0 +1,42 @@
+# bins/zone-12-pub-arc-all/action.yml - version 2027-01-02 14:11 (Romania time)
+# Called from Flutter-Win-custom.yml with "uses: ./bins/zone-12-pub-arc-all".
+# Here the options arrive as text, so they are compared with 'true'.
+name: "Zone 12 - publish archive ALL"
+description: "only with the option archive_ALL"
+
+inputs:
+  archive_ALL:
+    description: "archive_ALL, from the workflow"
+    default: ""
+
+runs:
+  using: composite
+  steps:
+# zip release begin
+    - name: Create Archive ALL
+      id: zip_archive_all
+      if: ${{ inputs.archive_ALL == 'true' }}
+      uses: deep-soft/zip-release@v5
+      continue-on-error: true
+      with:
+        type: '7z'
+        filename: '${{ env.TAG_VERSION }}${{ env.TAG_BUILD }}-${{ matrix.job.os }}-ALL'
+        directory: '.'
+        path: '.'
+        exclusions: '*.git* /*node_modules/* .editorconfig'
+        volume_size: '2g'
+        env_variable: 'ZIP_ARCHIVE_ALL'
+        # archive name is ${{ env.ZIP_RELEASE_ARCHIVE }}
+
+    - name: Publish Archive ALL
+      if: ${{ inputs.archive_ALL == 'true' }}
+      continue-on-error: true
+      uses: deep-soft/action-gh-release@v3
+      with:
+        draft: true
+        tag_name: ${{ env.TAG_VERSION }}${{ env.TAG_BUILD }}-ALL
+        filelist: ${{ steps.zip_archive_all.outputs.volumes_list_name }}
+        files: |
+            ${{ env.ZIP_ARCHIVE_ALL }}
+            ${{ env.WORK_DIR_OS }}/_version_.txt
+# zip release end

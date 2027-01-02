@@ -1,0 +1,79 @@
+# bins/zone-10-exe-self/action.yml - version 2027-01-02 14:11 (Romania time)
+# Called from Flutter-Win-custom.yml with "uses: ./bins/zone-10-exe-self".
+# The certificate stays in GitHub Secrets; the workflow sends it here through "with:".
+name: "Zone 10 - self-extracted exe"
+description: "build, sign, SHA256"
+
+inputs:
+  WINDOWS_PFX_BASE64:
+    description: "WINDOWS_PFX_BASE64, from the workflow"
+    default: ""
+  WINDOWS_PFX_PASSWORD:
+    description: "WINDOWS_PFX_PASSWORD, from the workflow"
+    default: ""
+  WINDOWS_PFX_SHA1_THUMBPRINT:
+    description: "WINDOWS_PFX_SHA1_THUMBPRINT, from the workflow"
+    default: ""
+
+runs:
+  using: composite
+  steps:
+ #     - name: Search runner.res
+ #       # Windows: find Runner.res (compiled from ./flutter/windows/runner/Runner.rc), copy to ./Runner.res
+ #       # Runner.rc does not contain actual version, but Runner.res does
+ #       continue-on-error: true
+ #       shell: bash
+ #       run: |
+ #         runner_res=$(find . -name "Runner.res");
+ #         if [ "$runner_res" == "" ]; then
+ #           echo "Runner.res: not found";
+ #         else
+ #           echo "Runner.res: $runner_res";
+ #           cp $runner_res ./libs/portable/Runner.res;
+ #           echo "list ./libs/portable/Runner.res";
+ #           ls -l ./libs/portable/Runner.res;
+ #         fi
+
+    - name: Build self-extracted executable
+#        continue-on-error: false
+      continue-on-error: true
+      # v1 ok: python3 ./generate.py -f ../../flutter/build/windows/x64/runner/Release/ -o . -e ../../flutter/build/windows/x64/runner/Release/rustdesk.exe;
+      # v2 failed: python3 ./generate.py -f ../../rustdesk/ -o . -e ../../rustdesk/rustdesk.exe;
+      shell: bash
+      run: |
+        pushd ./libs/portable;
+        pip3 install -r requirements.txt;
+        python3 ./generate.py -f ../../flutter/build/windows/x64/runner/Release/ -o . -e ../../flutter/build/windows/x64/runner/Release/rustdesk.exe;
+        popd;
+        mkdir -p ./SignOutput;
+        mv ./target/release/rustdesk-portable-packer.exe ./SignOutput/${{ env.PROG_NAME }}-${{ env.VERSION }}-${{ matrix.job.target }}-${{ matrix.job.os }}.exe;
+        cp ${{ env.WORK_DIR_BASH }}/_version_.txt ./SignOutput/${{ env.PROG_NAME }}-${{ env.VERSION }}-${{ matrix.job.target }}-${{ matrix.job.os }}.txt;
+
+    # - name: Rename rustdesk
+    #   shell: bash
+    #   run: |
+    #     for name in rustdesk*??-install.exe; do
+    #         mv "$name" ./SignOutput/"${name%%-install.exe}-${{ matrix.job.target }}.exe"
+    #     done
+
+    - name: Sign rustdesk self-extracted file
+      continue-on-error: true
+      uses: deep-soft/code-sign-action@v11
+      with:
+        certificate: '${{ inputs.WINDOWS_PFX_BASE64 }}'
+        password: '${{ inputs.WINDOWS_PFX_PASSWORD }}'
+        certificatesha1: '${{ inputs.WINDOWS_PFX_SHA1_THUMBPRINT }}'
+        # certificatename: '${{ secrets.WINDOWS_PFX_NAME }}'
+        folder: './SignOutput'
+        recursive: false
+
+    - name: SHA256 for self-extracted file
+      uses: deep-soft/sha-checksums@v1
+      continue-on-error: true
+      with:
+        type: 'sha256'
+        filename: '${{ env.WORK_DIR_OS }}/${{ env.PROG_NAME }}-${{ env.VERSION }}-${{ matrix.job.target }}-${{ matrix.job.os }}.exe.sha256'
+        directory: './SignOutput'
+        path: '${{ env.PROG_NAME }}-${{ env.VERSION }}-${{ matrix.job.target }}-${{ matrix.job.os }}.exe'
+        ignore_git: true
+        # output env.SHA_SUMS

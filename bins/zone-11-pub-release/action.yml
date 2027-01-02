@@ -1,0 +1,59 @@
+# bins/zone-11-pub-release/action.yml - version 2027-01-02 14:11 (Romania time)
+# Called from Flutter-Win-custom.yml with "uses: ./bins/zone-11-pub-release".
+# Here the options arrive as text, so they are compared with 'true'.
+name: "Zone 11 - publish release"
+description: "archive src2, both releases"
+
+inputs:
+  archive_SRC2:
+    description: "archive_SRC2, from the workflow"
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Create source archive 2
+      if: ${{ inputs.archive_SRC2 == 'true' }}
+      continue-on-error: true
+      uses: deep-soft/zip-release@v5
+      with:
+        type: 'tar.xz'
+        filename: "${{ env.PROG_NAME }}-src2-${{ env.VERSION }}-${{ matrix.job.target }}-${{ matrix.job.extra-build-features }}-${{ env.GUI }}-${{ matrix.job.os }}"
+        directory: '.'
+        exclusions: 'sciter.dll RDSK_PCH_SH_PRE.sh target/*'
+        recursive_exclusions: ''
+        path: '.'
+        env_variable: ASSET_SRC2
+      # archive name is ${{ env.ZIP_RELEASE_ARCHIVE }}
+
+    - name: Publish Release
+      continue-on-error: true
+      uses: deep-soft/action-gh-release@v3
+      with:
+        draft: true
+        tag_name: ${{ env.TAG_NAME }}
+        ##./SignOutput/${{ env.PROG_NAME }}-*.exe
+        files: |
+          ./SignOutput/${{ env.PROG_NAME }}-${{ env.VERSION }}-${{ matrix.job.target }}-${{ matrix.job.os }}.exe
+          ./SignOutput/${{ env.PROG_NAME }}-${{ env.VERSION }}-${{ matrix.job.target }}-${{ matrix.job.os }}.exe.sha256
+          ./SignOutput/${{ env.PROG_NAME }}-${{ env.VERSION }}-${{ matrix.job.target }}-${{ matrix.job.os }}.txt
+          ${{ env.ASSET_SRC }}
+          ${{ env.ASSET_SRC1 }}
+          ${{ env.ASSET_SRC2 }}
+          ${{ env.WORK_DIR_OS }}/_version_.txt
+          ${{ env.SHA_SUMS }}
+
+    - name: Publish version build - Release
+#        continue-on-error: false
+      continue-on-error: true
+      uses: deep-soft/action-gh-release@v3
+      with:
+        draft: true
+        tag_name: ${{ env.TAG_VERSION }}${{ env.TAG_BUILD }}
+        files: |
+          ./SignOutput/${{ env.PROG_NAME }}-*.exe
+          ./SignOutput/${{ env.PROG_NAME }}-*.exe.sha256
+          ./SignOutput/${{ env.PROG_NAME }}-*.txt
+          ${{ env.WORK_DIR_OS }}/_version_.txt
+          ${{ env.ZIP_ARCHIVE_RELEASE }}
+          ${{ env.SHA_SUMS }}

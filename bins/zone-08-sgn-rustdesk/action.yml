@@ -1,0 +1,56 @@
+# bins/zone-08-sgn-rustdesk/action.yml - version 2027-01-02 14:11 (Romania time)
+# Called from Flutter-Win-custom.yml with "uses: ./bins/zone-08-sgn-rustdesk".
+# The certificate stays in GitHub Secrets; the workflow sends it here through "with:".
+name: "Zone 08 - sign RustDesk"
+description: "sign the files from the Release folder"
+
+inputs:
+  WINDOWS_PFX_BASE64:
+    description: "WINDOWS_PFX_BASE64, from the workflow"
+    default: ""
+  WINDOWS_PFX_PASSWORD:
+    description: "WINDOWS_PFX_PASSWORD, from the workflow"
+    default: ""
+  WINDOWS_PFX_SHA1_THUMBPRINT:
+    description: "WINDOWS_PFX_SHA1_THUMBPRINT, from the workflow"
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Sign rustdesk files
+      continue-on-error: true
+      uses: deep-soft/code-sign-action@v11
+      with:
+        certificate: '${{ inputs.WINDOWS_PFX_BASE64 }}'
+        password: '${{ inputs.WINDOWS_PFX_PASSWORD }}'
+        certificatesha1: '${{ inputs.WINDOWS_PFX_SHA1_THUMBPRINT }}'
+        # certificatename: '${{ secrets.CERTNAME }}'
+        folder: './flutter/build/windows/x64/runner/Release/'
+        recursive: true
+
+    - name: Replace RustDeskIddDriver and WindowInjection
+      if: ${{ inputs.Replace_IDD_driver_WindowInjection == 'true' }}
+      continue-on-error: true
+      shell: bash
+      run: |
+        if [[ -f bins/RustDeskIddDriver-Release-x64-Windows10.zip ]]; then
+          echo "folder: ./flutter/build/windows/x64/runner/Release/";
+          ls -la ./flutter/build/windows/x64/runner/Release/;
+          echo "Replace RustDeskIddDriver";
+          cp bins/RustDeskIddDriver-Release-x64-Windows10.zip ./flutter/build/windows/x64/runner/Release/;
+          pushd ./flutter/build/windows/x64/runner/Release/;
+          7z x -y RustDeskIddDriver-Release-x64-Windows10.zip;
+          rm RustDeskIddDriver-Release-x64-Windows10.zip;
+          popd;
+          echo "folder: ./flutter/build/windows/x64/runner/Release/";
+          ls -la ./flutter/build/windows/x64/runner/Release/;
+        fi
+        if [[ -f bins/WindowInjection.dll ]]; then
+          echo "folder: ./flutter/build/windows/x64/runner/Release/";
+          ls -la ./flutter/build/windows/x64/runner/Release/;
+          echo "Replace WindowInjection.dll";
+          cp bins/WindowInjection.dll ./flutter/build/windows/x64/runner/Release/WindowInjection.dll;
+          echo "folder: ./flutter/build/windows/x64/runner/Release/";
+          ls -la ./flutter/build/windows/x64/runner/Release/;
+        fi

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# pch_wol_relay.sh - version 2026-12-30 1700
+# pch_wol_relay.sh - version 2026-12-30 17:00 (Romania time)
 # Adds "WOL via another client" to the menu of a client: opens the RustDesk
 # terminal on a running computer from the same network and sends the WOL packet
 # from there. Only the computer you control from needs this change.

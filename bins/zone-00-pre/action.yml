@@ -1,0 +1,51 @@
+# bins/zone-00-pre/action.yml - version 2027-01-02 14:11 (Romania time)
+# Called from Flutter-Win-custom.yml with "uses: ./bins/zone-00-pre".
+name: "Zone 00 - prepare"
+description: "system info, variables for the actions, flutter version"
+
+inputs:
+  flutter_version:
+    description: "flutter_version, from the workflow"
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: run action
+      continue-on-error: true
+      uses: deep-soft/neofetch-action@main
+      id: systeminfo_action
+      # verbose: ${{ inputs.VERBOSE }}
+      # debug: ${{ inputs.DEBUG_MODE }}
+      with:
+        # this action knows only 'yes' and 'no'
+        verbose: 'yes'
+        debug: 'no'
+
+    - name: Export GitHub Actions node24 variable
+      continue-on-error: true
+      uses: deep-soft/github-script@v9
+      with:
+        script: |
+          core.exportVariable('FORCE_JAVASCRIPT_ACTIONS_TO_NODE24', true || '');
+
+    - name: Export GitHub Actions cache environment variables
+      uses: deep-soft/github-script@v7
+      with:
+        script: |
+          core.exportVariable('ACTIONS_CACHE_URL',     process.env.ACTIONS_CACHE_URL     || '');
+          core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
+
+    - name: set flutter version
+      shell: bash
+      run: |
+        # 3.19.6
+        # 3.24.5
+        if [[ "${{ inputs.flutter_version }}" != "" ]]; then
+          echo "FLUTTER_VERSION=${{ inputs.flutter_version }}" >> $GITHUB_ENV;
+        fi
+
+    - name: print flutter version
+      shell: bash
+      run: |
+        echo "FLUTTER_VERSION = ${{ env.FLUTTER_VERSION }}";

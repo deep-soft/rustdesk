@@ -1,0 +1,71 @@
+# bins/zone-13-vcpkg-arc/action.yml - version 2027-01-02 14:11 (Romania time)
+# Called from Flutter-Win-custom.yml with "uses: ./bins/zone-13-vcpkg-arc".
+# Here the options arrive as text, so they are compared with 'true'.
+name: "Zone 13 - vcpkg archives"
+description: "vcpkg-installed and vcpkg-ALL, only with the option vpkg_installed"
+
+inputs:
+  vpkg_installed:
+    description: "vpkg_installed, from the workflow"
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Create vcpkg-installed archive
+      if: ${{ inputs.vpkg_installed == 'true' }}
+      continue-on-error: true
+#          filename: vcpkg-installed-${{ env.VERSION }}-${{ matrix.job.target }}-${{ env.GUI }}-${{ matrix.job.os }}
+#          directory: '.'
+#          exclusions: ''
+#          recursive_exclusions: ''
+#          path: '.'
+      uses: deep-soft/zip-release@v5
+      with:
+        type: 'tar.xz'
+        filename: '${{ env.WORK_DIR_OS }}/vcpkg-installed-${{ env.VERSION }}-${{ matrix.job.target }}-${{ env.GUI }}-${{ matrix.job.os }}'
+        directory: '${{ env.VCPKG_ROOT }}/installed'
+        exclusions: ''
+        recursive_exclusions: ''
+        path: '.'
+        env_variable: ASSET_VCPKG
+      # archive name is ${{ env.ZIP_RELEASE_ARCHIVE }}
+
+    - name: Publish vcpkg-installed archive
+      if: ${{ inputs.vpkg_installed == 'true' }}
+      continue-on-error: true
+      uses: deep-soft/action-gh-release@v3
+      with:
+        draft: true
+        tag_name: vcpkg-installed-${{ env.VERSION }}-${{ matrix.job.target }}-${{ env.GUI }}
+        files: |
+          ${{ env.ASSET_VCPKG }}
+          ${{ env.WORK_DIR_OS }}/_version_.txt
+
+    - name: Create vcpkg_all archive
+      id: vcpkg_archive_all
+      if: ${{ inputs.vpkg_installed == 'true' }}
+      continue-on-error: true
+      uses: deep-soft/zip-release@v5
+      # volume_size: '2g'
+      with:
+        type: 'zip'
+        filename: '${{ env.WORK_DIR_OS }}/vcpkg-ALL-${{ env.VERSION }}-${{ matrix.job.target }}-${{ env.GUI }}-${{ matrix.job.os }}'
+        directory: '${{ env.VCPKG_DIRECTORY }}'
+        exclusions: ''
+        recursive_exclusions: ''
+        path: '.'
+        env_variable: ASSET_VCPKG_ALL
+      # archive name is ${{ env.ZIP_RELEASE_ARCHIVE }}
+
+    - name: Publish vcpkg_all archive
+      if: ${{ inputs.vpkg_installed == 'true' }}
+      continue-on-error: true
+      uses: deep-soft/action-gh-release@v3
+      with:
+        draft: true
+        tag_name: vcpkg-ALL-${{ env.VERSION }}-${{ matrix.job.target }}-${{ env.GUI }}
+        filelist: ${{ steps.vcpkg_archive_all.outputs.volumes_list_name }}
+        files: |
+          ${{ env.ASSET_VCPKG_ALL }}
+          ${{ env.WORK_DIR_OS }}/_version_.txt

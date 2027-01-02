@@ -1,0 +1,142 @@
+# bins/zone-04-set-flutter/action.yml - version 2027-01-02 14:11 (Romania time)
+# Called from Flutter-Win-custom.yml with "uses: ./bins/zone-04-set-flutter".
+# Here the options arrive as text, so they are compared with 'true'.
+name: "Zone 04 - set up Flutter"
+description: "LLVM, flutter rust bridge [MOD 4], Flutter and its engine"
+
+inputs:
+  replace_flutter_engine:
+    description: "replace_flutter_engine, from the workflow"
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Install LLVM and Clang
+      uses: deep-soft/install-llvm-action@v1
+      with:
+        version: ${{ env.LLVM_VERSION }}
+
+# restore bridge - begin
+#wbr      - name: Restore bridge files
+#wbr        uses: actions/download-artifact@master
+#wbr        with:
+#wbr          name: bridge-artifact
+#wbr          path: ./
+# restore bridge - end
+
+#wbr - begin
+    - name: Install flutter bridge version
+      uses: deep-soft/flutter-action@v2
+      with:
+        channel: "stable"
+        flutter-version: ${{ env.BRIDGE_FLUTTER_VERSION }}
+        cache: true
+
+    - name: flutter no telemetry
+      shell: pwsh
+      run: |
+        flutter --disable-analytics
+
+    - name: Install flutter rust bridge deps
+      shell: bash
+      run: |
+        cargo install flutter_rust_bridge_codegen --version ${{ env.FLUTTER_RUST_BRIDGE_VERSION }} --features "uuid" --locked
+        # [MOD 4] also keep pubspec.lock, otherwise the build uses other package versions
+        pushd flutter && cp pubspec.yaml pubspec.yaml-org && cp pubspec.lock pubspec.lock-org && popd
+        pushd flutter && sed -i -e 's/extended_text: 14.0.0/extended_text: 13.0.0/g' pubspec.yaml && flutter pub get && popd
+
+    - name: Run flutter rust bridge
+#          ~/.cargo/bin/flutter_rust_bridge_codegen --rust-input ./src/flutter_ffi.rs --dart-output ./flutter/lib/generated_bridge.dart --c-output ./flutter/macos/Runner/bridge_generated.h
+#          cp ./flutter/macos/Runner/bridge_generated.h ./flutter/ios/Runner/bridge_generated.h
+      shell: bash
+      run: |
+        ~/.cargo/bin/flutter_rust_bridge_codegen --rust-input ./src/flutter_ffi.rs --dart-output ./flutter/lib/generated_bridge.dart
+
+    - name: restore extended_text in pubspec.yaml
+      shell: bash
+      run: |
+        pushd flutter && cp pubspec.yaml-org pubspec.yaml && cp pubspec.lock-org pubspec.lock && popd
+        # pushd flutter && sed -i -e 's/extended_text: 13.0.0/extended_text: 14.0.0/g' pubspec.yaml && flutter pub get && popd
+
+    - name: Upload Artifact
+      uses: deep-soft/upload-artifact@v7
+      with:
+        name: bridge-artifact
+        path: |
+          ./src/bridge_generated.rs
+          ./flutter/lib/generated_bridge.dart
+          ./flutter/lib/generated_bridge.freezed.dart
+#            ./src/bridge_generated.io.rs
+#            ./flutter/macos/Runner/bridge_generated.h
+#            ./flutter/ios/Runner/bridge_generated.h
+#wbr - end
+
+#
+#1      - name: Install flutter
+#1        uses: deep-soft/flutter-action@v2
+#1        with:
+#1          channel: "stable"
+#1          flutter-version: ${{ env.FLUTTER_VERSION }}
+#1          cache: true
+
+    - name: Ensure unzip is available for Flutter
+      shell: bash
+      run: |
+        if ! command -v unzip >/dev/null; then
+          choco install unzip --yes --no-progress
+          echo "C:/ProgramData/chocolatey/bin" >> "$GITHUB_PATH"
+        fi
+
+    - name: Install flutter
+      id: flutter
+      # subosito only ships an x64 Windows SDK (Flutter's release manifest lists x64 only)
+      uses: subosito/flutter-action@2783a3f08e1baf891508463f8c6653c258246225  # v2.12.0; https://github.com/subosito/flutter-action/issues/277
+      with:
+        channel: "stable"
+        flutter-version: ${{ env.FLUTTER_VERSION }}
+        architecture: x64
+
+    - name: flutter no telemetry
+      shell: pwsh
+      run: |
+        flutter --disable-analytics
+
+#       - name: Replace engine with rustdesk custom flutter engine
+#         run: |
+#           flutter doctor -v
+#           flutter precache --windows
+#           Invoke-WebRequest -Uri https://github.com/Kingtous/engine/releases/download/v3.7.0-rustdesk/windows-x64-release-flutter.zip -OutFile windows-x64-flutter-release.zip
+#           Expand-Archive windows-x64-flutter-release.zip -DestinationPath engine
+#           mv -Force engine/*  C:/hostedtoolcache/windows/flutter/stable-${{ env.FLUTTER_VERSION }}-x64/bin/cache/artifacts/engine/windows-x64-release/
+
+#      - name: Replace engine with rustdesk custom flutter engine
+#        run: |
+#          flutter doctor -v
+#          flutter precache --windows
+#          Invoke-WebRequest -Uri https://github.com/fufesou/flutter-engine/releases/download/bugfix-subwindow-crash-3.16.9-apply-pull-47787/windows-x64-release.zip -OutFile windows-x64-flutter-release.zip
+#          Expand-Archive windows-x64-flutter-release.zip -DestinationPath .
+#          mv -Force windows-x64-release/* C:/hostedtoolcache/windows/flutter/stable-${{ env.FLUTTER_VERSION }}-x64/bin/cache/artifacts/engine/windows-x64-release/
+
+    # https://github.com/flutter/flutter/issues/155685
+    - name: Replace engine with rustdesk custom flutter engine
+      if: ${{ inputs.replace_flutter_engine == 'true' }}
+      shell: pwsh
+      run: |
+        flutter doctor -v
+        flutter precache --windows
+        Invoke-WebRequest -Uri https://github.com/rustdesk/engine/releases/download/main/windows-x64-release.zip -OutFile windows-x64-release.zip
+        # The `main` release is re-uploaded in place: a new engine needs its hash here.
+        if ((Get-FileHash windows-x64-release.zip -Algorithm SHA256).Hash -ne 'ec8cabf36ee4ff24c8d98de25b00e70781eb03876265aee84d0fe554a110036e') { throw 'windows-x64-release.zip: SHA-256 mismatch' }
+        Expand-Archive -Path windows-x64-release.zip -DestinationPath windows-x64-release
+        mv -Force windows-x64-release/*  C:/hostedtoolcache/windows/flutter/stable-${{ env.FLUTTER_VERSION }}-x64/bin/cache/artifacts/engine/windows-x64-release/
+
+    - name: Patch flutter
+      shell: bash
+      run: |
+        if [[ "${{env.FLUTTER_VERSION}}" == "3.24.5" ]]; then
+          cp .github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff $(dirname $(dirname $(which flutter))) ;
+          cd $(dirname $(dirname $(which flutter))) ;
+          git apply flutter_3.24.4_dropdown_menu_enableFilter.diff || true ;
+          # [[ "3.24.5" == ${{env.FLUTTER_VERSION}} ]] && git apply flutter_3.24.4_dropdown_menu_enableFilter.diff ;
+        fi

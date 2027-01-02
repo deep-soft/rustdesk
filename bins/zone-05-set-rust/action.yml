@@ -1,0 +1,30 @@
+# bins/zone-05-set-rust/action.yml - version 2027-01-02 14:11 (Romania time)
+# Called from Flutter-Win-custom.yml with "uses: ./bins/zone-05-set-rust".
+name: "Zone 05 - set up Rust"
+description: "Rust toolchain and cache"
+
+runs:
+  using: composite
+  steps:
+    - name: Install Rust toolchain
+      uses: deep-soft/rust-toolchain@master
+      with:
+        # toolchain: stable
+        toolchain: ${{ env.WIN_RUST_VERSION }}
+        #  Rustup toolchain specifier e.g. stable, nightly, 1.42.0
+        #  the default is to match the @rev as described above. When passing an explicit toolchain as an input instead of @rev, you'll want to use "rust-toolchain@master" as the revision of the action.
+        targets: ${{ matrix.job.target }}
+        #  Comma-separated string of additional targets
+        components: "rustfmt"
+        #  Comma-separated string of additional components to install e.g. clippy, rustfmt
+
+    - uses: deep-soft/rust-cache@v2
+      with:
+        prefix-key: ${{ matrix.job.os }}
+
+#      - name: Install flutter rust bridge deps
+#        run: |
+#          git config --global core.longpaths true
+#          cargo install flutter_rust_bridge_codegen --version ${{ env.FLUTTER_RUST_BRIDGE_VERSION }} --features "uuid"
+#          Push-Location flutter ; flutter pub get ; Pop-Location
+#          ~/.cargo/bin/flutter_rust_bridge_codegen --rust-input ./src/flutter_ffi.rs --dart-output ./flutter/lib/generated_bridge.dart

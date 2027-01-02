@@ -1,0 +1,31 @@
+# bins/zone-03-pub-src/action.yml - version 2027-01-02 14:11 (Romania time)
+# Called from Flutter-Win-custom.yml with "uses: ./bins/zone-03-pub-src".
+name: "Zone 03 - publish sources"
+description: "archive src1, publish src and src1"
+
+runs:
+  using: composite
+  steps:
+    - name: Create source archive 1
+      continue-on-error: true
+      uses: deep-soft/zip-release@v5
+      with:
+        type: 'tar.xz'
+        filename: "${{ env.PROG_NAME }}-src1-${{ env.VERSION }}-${{ matrix.job.target }}-${{ matrix.job.extra-build-features }}-${{ env.GUI }}-${{ matrix.job.os }}"
+        directory: '.'
+        exclusions: 'sciter.dll RDSK_PCH_SH_PRE.sh'
+        recursive_exclusions: ''
+        path: '.'
+        env_variable: ASSET_SRC1
+      # archive name is ${{ env.ZIP_RELEASE_ARCHIVE }}
+
+    - name: Publish src archives
+      continue-on-error: true
+      uses: deep-soft/action-gh-release@v3
+      with:
+        draft: true
+        tag_name: ${{ env.TAG_NAME }}
+        files: |
+          ${{ env.ASSET_SRC }}
+          ${{ env.ASSET_SRC1 }}
+          ${{ env.WORK_DIR_OS }}/_version_.txt

@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
-# pch_groups_add.sh - version 2026-12-30 1700
-# Adds a "Groups" tab to RustDesk, with custom groups of clients.
+# pch_groups_add.sh - version 2027-01-01 22:14 (Romania time)
+# Adds a "Groups" tab to RustDesk, with custom groups of clients. The group
+# "Ungrouped" is automatic: the clients from "Recent sessions" that are in no
+# group. The groups "Windows", "Linux", "Android" and "Mac" are automatic too.
+# The groups can be reordered, exported and imported as text, and the button
+# "Online" hides the clients that are switched off.
+# It also keeps the field "Search" on the screen in the mode "Select" and after
+# it, while it is in use.
 # Written and tested for RustDesk 1.5.5.
 #
 # Usage:   bash pch_groups_add.sh [rustdesk-source-folder]
@@ -62,6 +68,20 @@ edit peer_tab_model.dart replace "static const int maxTabCount = 5;" \
 edit peer_tab_model.dart after "'Accessible devices'," "    'Custom groups',"
 edit peer_tab_model.dart after "IconFont.deviceGroupFill," "    Icons.folder_special,"
 edit peer_tab_model.dart after "!(bind.isDisableGroupPanel() || bind.isDisableAccount())," "    true,"
+# "Select All" adds the clients on the screen to the ones already selected, and
+# its button follows the changes made in "Search".
+edit peer_tab_model.dart after "import 'package:flutter/material.dart';" \
+  "import 'package:flutter/foundation.dart';"
+edit peer_tab_model.dart after "final isPreEmpty = _currentTabCachedPeers.isEmpty;" \
+"      final listChanged = _multiSelectionMode &&
+          !listEquals(_currentTabCachedPeers.map((p) => p.id).toList(),
+              peers.map((p) => p.id).toList());"
+edit peer_tab_model.dart replace "if (isPreEmpty != isNowEmpty) {" \
+  "      if (isPreEmpty != isNowEmpty || listChanged) {"
+edit peer_tab_model.dart replace "_selectedPeers = _currentTabCachedPeers.toList();" \
+"    final selectedIds = _selectedPeers.map((p) => p.id).toSet();
+    _selectedPeers.addAll(
+        _currentTabCachedPeers.where((p) => !selectedIds.contains(p.id)));"
 edit peer_tab_model.dart before "return translate(tabNames[index]);" \
   "      if (index == PeerTabIndex.custom.index) return CustomGroups.tabTitle;"
 
@@ -84,6 +104,40 @@ edit peer_tab_page.dart before "switch (model.currentTab) {" \
               model.setMultiSelectionMode(false);
               return;
             }"
+# Nothing can be removed from the automatic groups.
+edit peer_tab_page.dart before "if (model.currentTab == PeerTabIndex.group.index) {" \
+"    if (model.currentTab == PeerTabIndex.custom.index &&
+        CustomGroups.isAutomatic) {
+      return Offstage();
+    }"
+# "Search" in the mode "Select". RustDesk builds the field again when this mode
+# starts and ends, so "static" makes it remember that it was open.
+edit peer_tab_page.dart replace "var drawer = false;" "  static var drawer = false;"
+edit peer_tab_page.dart replace "autofocus: true," \
+  "                        autofocus: peerSearchTextController.text.isEmpty,"
+edit peer_tab_page.dart before "selectionCount(model.selectedPeers.length)," "@@SEARCH@@"
+# It goes before the "Row(" found two lines above this mark.
+awk '
+  { line[NR]=$0 }
+  $0 == "@@SEARCH@@" { mark=NR }
+  END {
+    if (!mark || line[mark-2] != "        Row(") exit 3
+    for (i=1; i<=NR; i++) {
+      if (i == mark-2) {
+        print "        if (peerSearchText.value.isNotEmpty || _PeerSearchBarState.drawer)"
+        print "          Expanded("
+        print "            child: Align("
+        print "              alignment: Alignment.centerRight,"
+        print "              child: const PeerSearchBar().marginOnly(left: 6, right: 8),"
+        print "            ),"
+        print "          ),"
+      }
+      if (i != mark) print line[i]
+    }
+  }' "$TMP/peer_tab_page.dart" > "$TMP/x" || stop "in peer_tab_page.dart the bar shown after Select looks different."
+mv "$TMP/x" "$TMP/peer_tab_page.dart"
+edit peer_tab_page.dart replace "model.selectedPeers.length >= model.currentTabCachedPeers.length," \
+"          model.currentTabCachedPeers.every((p) => model.isPeerSelected(p.id)),"
 # The new tab goes before the "];" that closes the list of tabs.
 awk '
   { line[NR]=$0 }
@@ -135,6 +189,7 @@ class CustomGroupPeerCard extends BasePeerCard {
       menuItems.add(_unrememberPasswordAction(peer.id));
     }
     menuItems.add(MenuEntryDivider());
+    if (CustomGroups.isAutomatic) return menuItems;
     menuItems.add(MenuEntryButton<String>(
       childBuilder: (TextStyle? style) => Text(
         'Remove from group',
@@ -160,9 +215,11 @@ cat > "$TMP/custom_groups.dart" <<'END_OF_GROUPS'
 // only on this computer, in the local RustDesk options (RustDesk_local.toml).
 // Nothing is sent to any server.
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
 import '../../common.dart';
@@ -170,6 +227,7 @@ import '../../desktop/widgets/popup_menu.dart';
 import '../../models/peer_model.dart';
 import '../../models/peer_tab_model.dart';
 import '../../models/platform_model.dart';
+import '../../models/state_model.dart';
 import 'dialog.dart';
 import 'peer_card.dart';
 import 'peers_view.dart';
@@ -182,6 +240,19 @@ class CustomGroup {
   CustomGroup(this.name, this.ids);
 
   Map<String, dynamic> toJson() => {'name': name, 'ids': ids};
+}
+
+/// A group filled by the program with clients from "Recent sessions".
+class AutoGroup {
+  final String name;
+
+  /// The platform, as named by RustDesk, or null for the clients in no group.
+  final String? platform;
+
+  /// Number of clients in it, or -1 until they are counted.
+  final RxInt count = (-1).obs;
+
+  AutoGroup(this.name, this.platform);
 }
 
 class CustomGroups {
@@ -198,6 +269,15 @@ class CustomGroups {
       name: 'custom group peer', loadEvent: _loadEvent, getInitPeers: null);
 
   static String get tabTitle => 'Groups';
+
+  /// Saved and selected as -1, -2 and so on, so do not change the order.
+  static final autoGroups = [
+    AutoGroup('Ungrouped', null),
+    AutoGroup('Windows', 'Windows'),
+    AutoGroup('Linux', 'Linux'),
+    AutoGroup('Android', 'Android'),
+    AutoGroup('Mac', 'Mac OS'),
+  ];
 
   // ---------- load and save ----------
 
@@ -223,24 +303,60 @@ class CustomGroups {
 
   // ---------- selected group ----------
 
-  static int get currentIndex =>
-      groups.isEmpty ? -1 : _current.value.clamp(0, groups.length - 1).toInt();
+  static int get currentIndex {
+    final index = _current.value;
+    if (index < 0) return index.clamp(-autoGroups.length, -1).toInt();
+    return groups.isEmpty ? -1 : index.clamp(0, groups.length - 1).toInt();
+  }
 
-  static CustomGroup? get current =>
-      groups.isEmpty ? null : groups[currentIndex];
+  static bool get isAutomatic => currentIndex < 0;
+
+  /// The selected group, or null for an automatic one.
+  static CustomGroup? get current => isAutomatic ? null : groups[currentIndex];
+
+  static Future<void> _setCurrent(int index) async {
+    _current.value = index;
+    await bind.setLocalFlutterOption(k: _optionCurrent, v: index.toString());
+  }
 
   static Future<void> select(int index) async {
     if (gFFI.peerTabModel.multiSelectionMode) {
       gFFI.peerTabModel.setMultiSelectionMode(false);
     }
-    _current.value = index;
-    await bind.setLocalFlutterOption(k: _optionCurrent, v: index.toString());
+    await _setCurrent(index);
     await load();
   }
+
+  /// The clients from "Recent sessions", for each automatic group.
+  static Future<List<List>> _automatic() async {
+    final result = [for (final _ in autoGroups) []];
+    try {
+      // With an empty list, this function returns all clients.
+      final json = await bind.mainLoadRecentPeersForAb(filter: '[]');
+      final grouped = {for (final g in groups) ...g.ids};
+      for (final p in json.isEmpty ? [] : jsonDecode(json) as List) {
+        for (var i = 0; i < autoGroups.length; i++) {
+          final platform = autoGroups[i].platform;
+          if (platform == null
+              ? !grouped.contains(p['id'])
+              : platform == p['platform']) {
+            result[i].add(p);
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('custom groups: $e');
+    }
+    return result;
+  }
+
+  static Future<void> _show(List peers) => platformFFI
+      .tryHandle({'name': _loadEvent, 'peers': jsonEncode(peers)});
 
   /// Loads and shows the clients of the selected group.
   static Future<void> load() async {
     final seq = ++_loadSeq;
+    final index = currentIndex;
     final ids = current?.ids.toList() ?? <String>[];
     // Do not notify the UI while it is being built.
     await Future.delayed(Duration.zero);
@@ -268,8 +384,45 @@ class CustomGroups {
       }
     }
     if (seq != _loadSeq) return; // another group was selected meanwhile
-    await platformFFI.tryHandle(
-        {'name': _loadEvent, 'peers': jsonEncode(found.values.toList())});
+    // A normal group is shown first, then the others are counted.
+    if (index >= 0) await _show(found.values.toList());
+    final automatic = await _automatic();
+    if (seq != _loadSeq) return;
+    for (var i = 0; i < autoGroups.length; i++) {
+      autoGroups[i].count.value = automatic[i].length;
+    }
+    if (index < 0) await _show(automatic[-index - 1]);
+    if (onlineOnly.value) _queryOnline();
+  }
+
+  // ---------- "Online" ----------
+
+  /// Show only the clients that are online.
+  static final RxBool onlineOnly = false.obs;
+  static Timer? _onlineTimer;
+
+  static Future<void> setOnlineOnly(bool on) async {
+    if (gFFI.peerTabModel.multiSelectionMode) {
+      gFFI.peerTabModel.setMultiSelectionMode(false);
+    }
+    onlineOnly.value = on;
+    _onlineTimer?.cancel();
+    _onlineTimer = !on
+        ? null
+        : Timer.periodic(const Duration(seconds: 6), (_) {
+            if (gFFI.peerTabModel.currentTab == PeerTabIndex.custom.index &&
+                stateGlobal.isFocused.value) {
+              _queryOnline();
+            }
+          });
+    await load();
+  }
+
+  /// RustDesk asks the server only about the clients on the screen, so a hidden
+  /// one would not come back when it is switched on. This asks about all.
+  static void _queryOnline() {
+    final ids = peersModel.peers.map((p) => p.id).toList();
+    if (ids.isNotEmpty) bind.queryOnlines(ids: ids);
   }
 
   // ---------- changes ----------
@@ -307,6 +460,16 @@ class CustomGroups {
         index < selected ? selected - 1 : selected.clamp(0, groups.length));
   }
 
+  /// Moves the selected group to the left (-1) or to the right (1).
+  static Future<void> moveCurrent(int step) async {
+    final from = currentIndex;
+    final to = from + step;
+    if (from < 0 || to < 0 || to >= groups.length) return;
+    groups.insert(to, groups.removeAt(from));
+    await _setCurrent(to);
+    await _save();
+  }
+
   static void confirmDelete(CustomGroup group) {
     deleteConfirmDialog(
         () => _delete(group), '${translate('Delete')} "${group.name}"?');
@@ -324,8 +487,9 @@ class CustomGroups {
           setState(() => error = 'Enter a name');
           return;
         }
-        if (groups.any((g) =>
-            g != group && g.name.toLowerCase() == name.toLowerCase())) {
+        bool same(String other) => other.toLowerCase() == name.toLowerCase();
+        if (groups.any((g) => g != group && same(g.name)) ||
+            (group?.name != name && autoGroups.any((g) => same(g.name)))) {
           setState(() => error =
               'Name already exists');
           return;
@@ -335,6 +499,9 @@ class CustomGroups {
           group.name = name;
           await _save();
         } else {
+          if (ids.isNotEmpty && isAutomatic) {
+            await _setCurrent(currentIndex);
+          }
           groups.add(CustomGroup(name, ids.toSet().toList()));
           await _save();
           // From another tab (e.g. Recent), keep the selected group.
@@ -361,6 +528,124 @@ class CustomGroups {
           dialogButton('OK', onPressed: submit),
         ],
         onSubmit: submit,
+        onCancel: close,
+      );
+    });
+  }
+
+  // ---------- export and import ----------
+
+  // The text looks like this; what follows after "#" is only a comment:
+  //   [Office]
+  //   123456789  # OFFICE-PC
+
+  static Future<String> exportText() async {
+    final names = <String, String>{};
+    try {
+      final json = await bind.mainLoadRecentPeersForAb(filter: '[]');
+      for (final p in json.isEmpty ? [] : jsonDecode(json) as List) {
+        final alias = '${p['alias'] ?? ''}';
+        names[p['id']] = (alias.isEmpty ? '${p['hostname'] ?? ''}' : alias)
+            .replaceAll(RegExp(r'\s+'), ' ');
+      }
+    } catch (e) {
+      debugPrint('custom groups: $e');
+    }
+    final text = StringBuffer('# RustDesk groups\n');
+    for (final g in groups) {
+      text.write('\n[${g.name}]\n');
+      for (final id in g.ids) {
+        final name = names[id] ?? '';
+        text.write(name.isEmpty ? '$id\n' : '$id  # $name\n');
+      }
+    }
+    return text.toString();
+  }
+
+  static Future<void> exportToClipboard() async {
+    final text = await exportText();
+    // Some Windows programs show everything on one line without "\r\n".
+    await Clipboard.setData(ClipboardData(
+        text: isWindows ? text.replaceAll('\n', '\r\n') : text));
+    showToast('${translate('Copied')}: ${groups.length}');
+  }
+
+  static List<CustomGroup> parseText(String text) {
+    final result = <CustomGroup>[];
+    for (var line in const LineSplitter().convert(text)) {
+      line = line.trim();
+      if (line.startsWith('[') && line.endsWith(']')) {
+        final name = line.substring(1, line.length - 1).trim();
+        if (name.isNotEmpty) result.add(CustomGroup(name, []));
+        continue;
+      }
+      final id = line.split('#').first.replaceAll(RegExp(r'\s'), '');
+      if (id.isNotEmpty && result.isNotEmpty) result.last.ids.add(id);
+    }
+    return result;
+  }
+
+  /// Adds the groups and the clients that are missing. Nothing is deleted.
+  static Future<void> importGroups(List<CustomGroup> imported) async {
+    final selected = currentIndex;
+    var newGroups = 0, newClients = 0;
+    for (final from in imported) {
+      var to = groups.firstWhereOrNull(
+          (g) => g.name.toLowerCase() == from.name.toLowerCase());
+      if (to == null) {
+        to = CustomGroup(from.name, []);
+        groups.add(to);
+        newGroups++;
+      }
+      for (final id in from.ids) {
+        if (to.ids.contains(id)) continue;
+        to.ids.add(id);
+        newClients++;
+      }
+    }
+    await _setCurrent(selected);
+    await _save();
+    await load();
+    showToast('New groups: $newGroups, added clients: $newClients');
+  }
+
+  static Future<void> importDialog() async {
+    // Start with the text from the clipboard, if it contains groups.
+    var text = '';
+    try {
+      text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+    } catch (e) {
+      debugPrint('custom groups: $e');
+    }
+    if (parseText(text).isEmpty) text = '';
+    final controller =
+        TextEditingController(text: text.replaceAll('\r\n', '\n'));
+    String? error;
+    gFFI.dialogManager.show((setState, close, context) {
+      submit() async {
+        final imported = parseText(controller.text);
+        if (imported.isEmpty) {
+          setState(() => error = 'No group found. Example: [Office]');
+          return;
+        }
+        close();
+        await importGroups(imported);
+      }
+
+      return CustomAlertDialog(
+        title: const Text('Import groups'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          minLines: 10,
+          maxLines: 10,
+          decoration: InputDecoration(
+              hintText: '[Office]\n123456789', errorText: error),
+        ).workaroundFreezeLinuxMint(),
+        actions: [
+          dialogButton('Cancel', onPressed: close, isOutline: true),
+          dialogButton('Import', onPressed: submit),
+        ],
         onCancel: close,
       );
     });
@@ -394,6 +679,7 @@ class CustomGroups {
     final result = items.toList();
     final last = result.lastIndexWhere((e) => e is MenuEntryDivider<String>);
     result.insert(last < 0 ? result.length : last, submenu);
+    if (result.last is MenuEntryDivider<String>) result.removeLast();
     return result;
   }
 
@@ -447,7 +733,7 @@ class CustomGroupsView extends StatelessWidget {
 
   const CustomGroupsView({Key? key, this.menuPadding}) : super(key: key);
 
-  Widget _button(IconData icon, String tooltip, VoidCallback onPressed) =>
+  Widget _button(IconData icon, String tooltip, VoidCallback? onPressed) =>
       IconButton(
         icon: Icon(icon, size: 18),
         tooltip: tooltip,
@@ -476,14 +762,58 @@ class CustomGroupsView extends StatelessWidget {
                   selected: i == index,
                   onSelected: (_) => CustomGroups.select(i),
                 ),
+              // A platform without clients is not shown.
+              for (var i = 0; i < CustomGroups.autoGroups.length; i++)
+                if (i == 0 ||
+                    CustomGroups.autoGroups[i].count.value > 0 ||
+                    index == -i - 1)
+                  ChoiceChip(
+                    label: Text(CustomGroups.autoGroups[i].count.value < 0
+                        ? CustomGroups.autoGroups[i].name
+                        : '${CustomGroups.autoGroups[i].name} (${CustomGroups.autoGroups[i].count.value})'),
+                    selected: index == -i - 1,
+                    onSelected: (_) => CustomGroups.select(-i - 1),
+                  ),
+              FilterChip(
+                label: const Text('Online'),
+                tooltip: 'Show only the clients that are online',
+                selected: CustomGroups.onlineOnly.value,
+                onSelected: CustomGroups.setOnlineOnly,
+              ),
               _button(Icons.add, 'New group',
                   () => CustomGroups.editDialog()),
               if (group != null) ...[
+                _button(Icons.arrow_back, 'Move left',
+                    index > 0 ? () => CustomGroups.moveCurrent(-1) : null),
+                _button(
+                    Icons.arrow_forward,
+                    'Move right',
+                    index < CustomGroups.groups.length - 1
+                        ? () => CustomGroups.moveCurrent(1)
+                        : null),
                 _button(Icons.edit, translate('Rename'),
                     () => CustomGroups.editDialog(group: group)),
                 _button(Icons.delete_outline, translate('Delete'),
                     () => CustomGroups.confirmDelete(group)),
               ],
+              PopupMenuButton<VoidCallback>(
+                tooltip: 'Export / Import',
+                padding: EdgeInsets.zero,
+                onSelected: (action) => action(),
+                itemBuilder: (_) => const [
+                  PopupMenuItem(
+                      value: CustomGroups.exportToClipboard,
+                      height: 36,
+                      child: Text('Export to clipboard')),
+                  PopupMenuItem(
+                      value: CustomGroups.importDialog,
+                      height: 36,
+                      child: Text('Import...')),
+                ],
+                child: const Padding(
+                    padding: EdgeInsets.all(6),
+                    child: Icon(Icons.import_export, size: 18)),
+              ),
             ],
           );
         }).marginOnly(bottom: 8),
@@ -497,6 +827,8 @@ class _CustomGroupPeersView extends BasePeersView {
   _CustomGroupPeersView({EdgeInsets? menuPadding})
       : super(
           peerTabIndex: PeerTabIndex.custom,
+          peerFilter: (Peer peer) =>
+              !CustomGroups.onlineOnly.value || peer.online,
           peerCardBuilder: (Peer peer) =>
               CustomGroupPeerCard(peer: peer, menuPadding: menuPadding),
         );

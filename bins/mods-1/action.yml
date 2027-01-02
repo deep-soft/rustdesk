@@ -1,0 +1,27 @@
+# bins/mods-1/action.yml - version 2027-01-02 09:46 (Romania time)
+# Called from Flutter-Win-custom.yml with "uses: ./bins/mods-1".
+# GitHub wants a folder, and the file in it must be named action.yml.
+name: "My changes 1 - new functions"
+description: "Runs before the custom scripts"
+
+runs:
+  using: composite
+  steps:
+    - name: Run the scripts
+      shell: bash
+      run: |
+        # start one script from bins; an error stops the build
+        run() {
+          echo "==> $1"
+          tr -d '\r' < "bins/$1" > "$RUNNER_TEMP/$1"
+          bash "$RUNNER_TEMP/$1" .
+        }
+
+        # keep this order; for a new script add a line at the end
+        run pch_groups_add.sh      # [MOD 1]  Groups tab
+        run pch_stun_off.sh        # [MOD 8]  no external STUN servers
+        run pch_wol_relay.sh       # [MOD 9]  WOL via another client
+        run pch_view_only.sh       # [MOD 10] "View Only" next to "Connect"
+        run pch_copy_table.sh      # [MOD 11] Copy to Clipboard
+        run pch_select_options.sh  # [MOD 12] options for the selected clients
+        run pch_file_favorites.sh  # [MOD 15] favorite folders in File Transfer

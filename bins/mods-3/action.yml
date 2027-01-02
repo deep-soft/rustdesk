@@ -1,0 +1,20 @@
+# bins/mods-3/action.yml - version 2027-01-02 09:46 (Romania time)
+# Called from Flutter-Win-custom.yml with "uses: ./bins/mods-3".
+# GitHub wants a folder, and the file in it must be named action.yml.
+name: "My changes 3 - check"
+description: "Runs after all the changes"
+
+runs:
+  using: composite
+  steps:
+    - name: Run the scripts
+      shell: bash
+      run: |
+        # start one script from bins; an error stops the build
+        run() {
+          echo "==> $1"
+          tr -d '\r' < "bins/$1" > "$RUNNER_TEMP/$1"
+          bash "$RUNNER_TEMP/$1" .
+        }
+
+        run pch_check_mods.sh      # [MOD 3]  stop the build if a change is missing
